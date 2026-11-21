@@ -1,8 +1,8 @@
 # Chrome Web Store listing: what to enter
 
 Submitted for review on 20 November 2026 as version 0.3.4, visibility **Unlisted**, item id
-`bajobbdfgkbnhbdifclcieggbpdcdand`, under the publisher "Iliad" (the Muse Google account). Once it
-passes review it is published automatically at
+`bajobbdfgkbnhbdifclcieggbpdcdand`, under the publisher "Iliad" (the Muse Google account). It passed
+review and was published on 21 November 2026 at
 https://chromewebstore.google.com/detail/bajobbdfgkbnhbdifclcieggbpdcdand
 
 What was entered follows. Differences from the first draft: data use was declared as "Personally
