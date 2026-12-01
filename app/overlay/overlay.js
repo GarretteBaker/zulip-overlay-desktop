@@ -2797,7 +2797,7 @@
       "Insert into draft",
     );
     $insert.type = "button";
-    museTip($insert, "Add to your draft as a labelled block; nothing is sent");
+    museTip($insert, "Add to your draft; nothing is sent");
     $insert.addEventListener("click", async () => {
       const $textarea = document.querySelector("#compose-textarea");
       if ($textarea === null || $textarea.offsetParent === null) {
@@ -3012,6 +3012,15 @@
     $include.hidden = selected === undefined;
     $include.querySelector("input").checked = false;
     await nameMuseTopic();
+    // A refusal that was read before the panel was closed is not said again.
+    if (
+      $panel.dataset.state === "failed" &&
+      $panel.dataset.unseen === undefined
+    ) {
+      $panel.dataset.state = "idle";
+      $panel.querySelector(".zo-muse-status").textContent = "";
+    }
+
     delete $panel.dataset.unseen;
     $panel.hidden = false;
     placeMuse();

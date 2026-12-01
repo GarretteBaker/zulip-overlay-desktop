@@ -483,6 +483,12 @@ const tests = {
     assert.equal($panel.querySelector(".zo-muse-answer").hidden, true);
     assert.equal($panel.querySelector(".zo-muse-actions").hidden, true);
     assert.equal($panel.querySelector(".zo-muse-ask-button").disabled, false);
+    // Read, closed, opened again: the refusal is not repeated.
+    click($panel.querySelector(".zo-muse-close"));
+    click(view.document.querySelector(".zo-muse-button"));
+    await settle(view.window, 3);
+    assert.equal($panel.hidden, false);
+    assert.equal($panel.querySelector(".zo-muse-status").textContent, "");
 
     const dying = (method, path_) =>
       path_ === "/me"
