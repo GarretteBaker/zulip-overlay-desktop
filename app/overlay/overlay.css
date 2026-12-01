@@ -769,7 +769,8 @@ mark.zo-inline {
   display: none;
 }
 
-.zo-muse[data-state="asking"] .zo-muse-status::before {
+.zo-muse[data-state="asking"] .zo-muse-status::before,
+.zo-muse-ask-status::before {
   content: "";
   flex: none;
   width: 11px;
@@ -868,17 +869,63 @@ mark.zo-inline {
   display: none;
 }
 
-.zo-bar .zo-muse-ask {
-  display: inline-flex;
-  align-items: center;
-}
-
-.zo-bar .zo-muse-ask input {
-  width: 260px;
-}
-
-.zo-bar:has(.zo-muse-ask) {
+/* The instruction for an edit: a row under the message, in its own flow. */
+.zo-meta .zo-muse-ask {
+  flex: 0 0 100%;
   display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0;
+  font-size: 14px;
+}
+
+.zo-muse-ask [hidden] {
+  display: none;
+}
+
+.zo-muse-ask .zo-muse-ask-input {
+  flex: 0 1 480px;
+  box-sizing: border-box;
+  min-width: 0;
+  height: 28px;
+  margin: 0;
+  padding: 3px 6px;
+  border: 1px solid
+    var(
+      --color-compose-recipient-box-border-color,
+      color-mix(in srgb, currentcolor 30%, transparent)
+    );
+  border-radius: 4px;
+  outline: 0;
+  background: var(--color-compose-message-content-background, transparent);
+  box-shadow: none;
+  color: var(--color-text-default, inherit);
+  font: inherit;
+}
+
+.zo-muse-ask .zo-muse-ask-input:focus {
+  border-color: var(--color-compose-recipient-box-has-focus, currentcolor);
+  box-shadow: none;
+}
+
+.zo-muse-ask .zo-muse-ask-input::placeholder {
+  color: inherit;
+  opacity: 0.5;
+}
+
+.zo-muse-ask .action-button {
+  flex: none;
+  min-height: 28px;
+  box-sizing: border-box;
+  font-size: 14px;
+}
+
+.zo-muse-ask-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  opacity: 0.8;
 }
 
 /* ----------------------------------------------------------------- notices */

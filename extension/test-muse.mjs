@@ -558,10 +558,25 @@ const tests = {
         '.message_row[data-message-id="101"] .zo-muse-edit',
       ),
     );
+    // The instruction is typed under the message; Escape takes it away
+    // and asks nothing.
+    const $row = document.querySelector('.message_row[data-message-id="101"]');
+    assert.ok($row.querySelector(".zo-meta .zo-muse-ask") !== null);
+    key(document.querySelector(".zo-muse-ask input"), "Escape");
+    assert.equal(document.querySelector(".zo-muse-ask"), null);
+    assert.equal(seen.muse.filter((call) => call.path === "/edit").length, 0);
+    click($row.querySelector(".zo-muse-edit"));
     const $input = document.querySelector(".zo-muse-ask input");
     $input.value = "The meeting was on the 12th.";
     $input.dispatchEvent(
       new window.KeyboardEvent("keydown", {key: "Enter", bubbles: true}),
+    );
+    await settle(window, 2);
+    // While Muse works the row says so, in place of the box.
+    assert.equal($input.hidden, true);
+    assert.match(
+      document.querySelector(".zo-muse-ask-status").textContent,
+      /Muse is working on the edit/,
     );
     await settle(window);
     const edit = seen.muse.find((call) => call.path === "/edit");

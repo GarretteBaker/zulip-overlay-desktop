@@ -2399,17 +2399,17 @@
     const $museEdit = element(
       "button",
       "zo-muse-edit zo-on-hover",
-      "✎ Ask Muse to edit",
+      "Ask Muse to edit",
     );
     $museEdit.type = "button";
     $museEdit.title =
       "Have Muse edit this reply. Muse does this only for replies it gave you.";
     $museEdit.addEventListener("click", (event) => {
       event.stopPropagation();
-      askMuseEdit($museEdit, id);
+      askMuseEdit($meta, id);
     });
     $meta.append($threads, $static, $count);
-    $bar.append($votes, $reply, $thread, $emoji, $museEdit);
+    $bar.append($votes, $reply, $thread, $museEdit, $emoji);
     $box.append($meta, $bar);
     renderAllVotes("message", id);
     renderVotes($votes);
@@ -3049,6 +3049,12 @@
       } else {
         $banners.after($panel);
       }
+
+      // Zulip resizes the text box as the draft grows, after the events
+      // this script hears.
+      if (globalThis.ResizeObserver !== undefined) {
+        new ResizeObserver(fitMuse).observe($textarea);
+      }
     }
 
     markMuseButton();
@@ -3075,41 +3081,73 @@
   }
 
   // Muse edits only its replies to the person asking, and decides the new
-  // wording itself; its refusal, or what it says instead, is shown here.
-  function askMuseEdit($button, id) {
+  // wording itself; its refusal, or what it says instead, is shown in a
+  // notice. The instruction is typed in a row under the message, in the
+  // message's own flow, which then shows that Muse is working. The outcome
+  // is a notice because Zulip redraws an edited message, and the row with it.
+  function askMuseEdit($meta, id) {
     document.querySelector(".zo-muse-ask")?.remove();
-    const $ask = element("span", "zo-muse-ask");
-    const $input = element("input");
+    const $ask = element("div", "zo-muse-ask");
+    const $input = element("input", "zo-muse-ask-input");
     $input.type = "text";
     $input.maxLength = state.muse.limits.instruction_chars;
-    $input.placeholder = "What should Muse change? Then Enter";
-    keepKeys($input);
-    $input.addEventListener("keydown", async (event) => {
-      if (event.key === "Escape") {
-        event.stopPropagation();
-        $ask.remove();
-        return;
-      }
-
-      const instruction = $input.value.trim();
-      if (event.key !== "Enter" || instruction === "") {
-        return;
-      }
-
+    $input.placeholder = "What should Muse change in this reply?";
+    $input.setAttribute("aria-label", "What Muse should change in this reply");
+    const $go = element(
+      "button",
+      "zo-muse-ask-go action-button action-button-subtle-brand",
+      "Ask Muse",
+    );
+    $go.type = "button";
+    $go.title = "Ask Muse to edit its reply (Enter)";
+    const $cancel = element(
+      "button",
+      "zo-muse-ask-cancel action-button action-button-text-neutral",
+      "Cancel",
+    );
+    $cancel.type = "button";
+    $cancel.title = "Cancel (Esc)";
+    const $status = element("span", "zo-muse-ask-status");
+    $status.setAttribute("role", "status");
+    $status.hidden = true;
+    const cancel = () => {
       $ask.remove();
+    };
+
+    const submit = async () => {
+      const instruction = $input.value.trim();
+      if (instruction === "") {
+        $input.focus();
+        return;
+      }
+
+      for (const $control of [$input, $go, $cancel]) {
+        $control.hidden = true;
+      }
+
+      $status.hidden = false;
+      $status.textContent = "Asking Muse…";
       const accepted = await muse("POST", "/edit", {
         message_id: id,
         instruction,
       });
       if (accepted?.status !== 202) {
+        $ask.remove();
         notice(`Muse did not take the edit: ${museRefusal(accepted)}`);
         return;
       }
 
-      notice(
-        "Muse is working on the edit; this usually takes 30 s to a few minutes",
-      );
+      const began = Date.now();
+      const tick = () => {
+        const seconds = Math.round((Date.now() - began) / 1000);
+        $status.textContent = `Muse is working on the edit (${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}); this usually takes 30 s to a few minutes.`;
+      };
+
+      tick();
+      const ticking = setInterval(tick, 1000);
       const told = await museWait(accepted.body.id, () => {});
+      clearInterval(ticking);
+      $ask.remove();
       if (told?.status !== "done") {
         notice("Muse did not finish the edit; its reply is unchanged");
       } else if (told.edited) {
@@ -3121,9 +3159,21 @@
       } else {
         notice(`Muse left its reply unchanged: ${told.answer}`);
       }
+    };
+
+    keepKeys($ask, cancel);
+    $input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && !event.isComposing) {
+        event.preventDefault();
+        void submit();
+      }
     });
-    $ask.append($input);
-    $button.after($ask);
+    $go.addEventListener("click", () => {
+      void submit();
+    });
+    $cancel.addEventListener("click", cancel);
+    $ask.append($input, $go, $cancel, $status);
+    $meta.append($ask);
     $input.focus();
   }
 
