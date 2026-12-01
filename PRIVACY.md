@@ -1,7 +1,9 @@
 # Iliad Overlay privacy policy
 
-As of 20 November 2026. This covers the Iliad Overlay desktop app and browser extension, and the
-overlay service they talk to at `https://mcp.iliad.ac/overlay`. Iliad Overlay is unofficial; it is
+As of 1 December 2026 (draft: the Ask Muse sections describe a feature that is not released
+yet). This covers the Iliad Overlay desktop app and browser extension, the overlay service they
+talk to at `https://mcp.iliad.ac/overlay`, and what they send to Muse, Iliad's assistant, at
+`https://mcp.iliad.ac/muse/compose`. Iliad Overlay is unofficial; it is
 not made or endorsed by Zulip. Zulip's own handling of your data is described in Zulip's policies.
 
 ## What the app and extension do on your machine
@@ -29,15 +31,38 @@ Only what votes and inline reactions need:
 - **Which messages are on your screen.** To show scores, the overlay asks the service about the
   ids of the public-channel topics and messages you are looking at. These requests are not stored.
 
-No message text is sent to or stored by the service. Nothing is sent about private channels or
-direct messages, except private channels the organization has specifically enabled for testing.
+No message text is sent to or stored by the overlay service. Nothing is sent to it about private
+channels or direct messages, except private channels the organization has specifically enabled
+for testing.
+
+## What is sent to Muse, and only when you ask it
+
+Nothing goes to Muse until you press "Ask Muse" in the panel above the compose box, or ask Muse
+to edit one of its replies. Then:
+
+- **Who you are**: the same overlay token, which tells Muse your Zulip user id.
+- **For a question**: the question you typed; the text in your compose box at that moment (your
+  draft); the channel id and topic you are writing in; and, if you tick the box, the id of the
+  message you have selected. Muse then reads that topic's recent messages and the selected
+  message itself, with your access, as it does when you mention it in a topic. This works in
+  channel topics only, public or private; never in direct messages.
+- **For an edit of a Muse reply**: the id of the message and the instruction you typed.
+
+The answer is shown only to you. The overlay never posts it: "Insert into draft" puts it in your
+compose box, and sending is yours to do.
+
+Muse is run by Iliad on the same server. To answer, it sends your question, your draft and the
+messages it reads to the AI model provider it uses (OpenAI or Anthropic, as for any question put
+to Muse on Zulip). Muse keeps the question, the draft and the answer for 24 hours so the answer
+can be fetched, and keeps its working transcript of each request, which contains them, with the
+transcripts of its other requests; those are readable by the server's administrators.
 
 The service's web server keeps ordinary request logs (time, address path, your IP address as seen
 by the server) for troubleshooting.
 
 ## What is not done with it
 
-The data is used only to provide votes and inline reactions. It is not sold, not shared with
+The data is used only to provide votes, inline reactions and Muse's answers. It is not sold, not shared with
 anyone outside the people who run the service for Iliad, not used for advertising, and not used to
 build profiles of anyone.
 
@@ -52,6 +77,8 @@ reactions are kept until you withdraw them or ask for them to be deleted.
 - Withdraw a vote or inline reaction in the app by clicking it again.
 - Turn votes and inline reactions off in the overlay's settings (the ◧ button); the overlay then
   does not use the service for them.
+- Turn "Ask Muse" off in the same settings, or simply do not press it: nothing is sent to Muse
+  otherwise.
 - Ask for everything stored under your Zulip user id to be deleted, or for a copy of it, by
   writing to Garrett Baker on the Alignment Theory Zulip organization, or by opening an issue at
   https://github.com/GarretteBaker/zulip-overlay-desktop/issues.

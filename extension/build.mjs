@@ -22,7 +22,7 @@ const {version} = JSON.parse(
 
 function build(
   name,
-  {hosts, service, firefox = false, shim = false, selfHosted = false},
+  {hosts, service, muse, firefox = false, shim = false, selfHosted = false},
 ) {
   const out = path.join(here, "dist", name);
   fs.rmSync(out, {recursive: true, force: true});
@@ -45,6 +45,7 @@ function build(
     fs
       .readFileSync(path.join(here, "background.js"), "utf8")
       .replace('"__OVERLAY_SERVICE__"', JSON.stringify(service))
+      .replace('"__MUSE_SERVICE__"', JSON.stringify(muse))
       .replace("__OVERLAY_HOSTS__", JSON.stringify(hosts)),
   );
   for (const size of [16, 48, 128]) {
@@ -59,7 +60,7 @@ function build(
     name: shim ? "Iliad Overlay (TEST BUILD)" : "Iliad Overlay",
     version,
     description:
-      "Unofficial. Adds votes, replies, threads and inline reactions to the Alignment Theory Zulip organization.",
+      "Unofficial. Adds votes, replies, threads, inline reactions and Ask Muse to the Alignment Theory Zulip organization.",
     icons: {16: "icon-16.png", 48: "icon-48.png", 128: "icon-128.png"},
     // No host permissions: the overlay service accepts cross-origin calls
     // (they are authorised by a token, not a cookie), and the Zulip page is
@@ -93,9 +94,14 @@ function build(
               strict_min_version: "142.0",
               // What leaves the browser for the overlay service: the token
               // that signs the user in to it, and which topics, messages
-              // and passages they vote on or react to.
+              // and passages they vote on or react to. For Muse, when the
+              // user asks it something: their question and their draft.
               data_collection_permissions: {
-                required: ["authenticationInfo", "websiteActivity"],
+                required: [
+                  "authenticationInfo",
+                  "websiteActivity",
+                  "personalCommunications",
+                ],
               },
             },
           },
@@ -112,6 +118,7 @@ function build(
 const real = {
   hosts: ["alignment-theory.zulipchat.com"],
   service: "https://mcp.iliad.ac/overlay",
+  muse: "https://mcp.iliad.ac/muse/compose",
 };
 build("chromium", real);
 build("firefox", {...real, firefox: true});
@@ -120,6 +127,8 @@ if (process.argv.includes("--test")) {
   const test = {
     hosts: ["chat.zulip.org"],
     service: "http://127.0.0.1:8377",
+    // Muse's gateway run on this machine; without one, Ask Muse stays hidden.
+    muse: "http://127.0.0.1:8766/muse/compose",
     shim: true,
   };
   build("test-chromium", test);

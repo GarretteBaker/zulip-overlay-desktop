@@ -33,6 +33,7 @@ export type MainCall = {
     path: string,
     body: unknown,
     token: string | undefined,
+    to?: "muse",
   ) => {status: number; body: unknown};
   "poll-clipboard": (key: Uint8Array, sig: Uint8Array) => string | undefined;
   "save-server-icon": (iconURL: string) => string | null;

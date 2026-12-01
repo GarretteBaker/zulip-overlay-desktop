@@ -14,4 +14,14 @@ globalThis.zulip_overlay = {
       body,
       token,
     }),
+  // The same, to Muse's compose API (Ask Muse, edits of Muse's replies).
+  muse: async (method, path, body, token) =>
+    chrome.runtime.sendMessage({
+      type: "overlay-request",
+      to: "muse",
+      method,
+      path,
+      body,
+      token,
+    }),
 };
