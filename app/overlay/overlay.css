@@ -521,33 +521,104 @@ mark.zo-inline {
 
 /* -------------------------------------------------------------------- Muse */
 
-/* Placed by the script just above the compose box's top right corner. */
+/* The button is one of Zulip's own compose buttons (its classes give it the
+   size, colour and hover of its neighbours); these rules add only its
+   states. */
 .zo-muse-button {
-  position: fixed;
-  z-index: 290;
-  padding: 2px 8px;
-  border: 1px solid hsl(0deg 0% 50% / 40%);
-  border-radius: 4px;
-  background: var(--color-background, hsl(0deg 0% 100%));
-  color: inherit;
-  font-size: 12px;
+  position: relative;
   cursor: pointer;
 }
 
+.zo-muse-button.zo-muse-open {
+  opacity: 1;
+  background-color: var(
+    --color-compose-control-button-background-hover,
+    color-mix(in srgb, currentcolor 12%, transparent)
+  );
+}
+
+.zo-muse-button.zo-muse-off {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.zo-muse-button.zo-muse-off:hover {
+  background-color: transparent;
+}
+
+/* A dot on the button: Muse is working, or an answer is waiting, while the
+   panel is closed. */
+.zo-muse-button.zo-muse-busy::after,
+.zo-muse-button.zo-muse-ready::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  right: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: hsl(217deg 85% 62%);
+  box-shadow: 0 0 0 1.5px var(--color-compose-box-background, Canvas);
+}
+
+.zo-muse-button.zo-muse-busy::after {
+  animation: zo-muse-pulse 1.2s ease-in-out infinite;
+}
+
+.zo-muse-button.zo-muse-ready::after {
+  background: hsl(130deg 55% 45%);
+}
+
+@keyframes zo-muse-pulse {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+@keyframes zo-muse-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Where Zulip's row of compose buttons is not found: a text button under
+   the text box. */
+.zo-muse-plain {
+  padding: 4px 0;
+}
+
+.zo-muse-plain .zo-muse-button {
+  padding: 2px 8px;
+  border: 1px solid color-mix(in srgb, currentcolor 30%, transparent);
+  border-radius: 4px;
+  color: inherit;
+  font-size: 13px;
+  text-decoration: none;
+}
+
+/* The panel sits in the compose box where Zulip puts its banners, as wide
+   as the text box below it. */
 .zo-muse {
-  position: fixed;
-  z-index: 291;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  width: min(520px, 90vw);
-  max-height: 60vh;
-  padding: 10px 12px;
-  border: 1px solid hsl(0deg 0% 50% / 40%);
-  border-radius: 6px;
-  background: var(--color-background, hsl(0deg 0% 100%));
-  box-shadow: 0 4px 16px hsl(0deg 0% 0% / 25%);
-  font-size: 13px;
+  margin: 0 calc(var(--compose-send-controls-width, 0px) + 4px) 4px 0;
+  padding: 6px 8px 8px;
+  border: 1px solid
+    var(
+      --color-compose-recipient-box-border-color,
+      color-mix(in srgb, currentcolor 25%, transparent)
+    );
+  border-radius: 4px;
+  background: var(--color-compose-recipient-box-background-color, transparent);
+  color: var(--color-text-default, inherit);
+  font-size: 15px;
+  line-height: 1.35;
+  overflow-y: auto;
+}
+
+.zo-muse > * {
+  flex: none;
 }
 
 .zo-muse[hidden],
@@ -555,46 +626,178 @@ mark.zo-inline {
   display: none;
 }
 
-.zo-muse-about {
-  padding-right: 24px;
+.zo-muse-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.zo-muse-glyph {
+  flex: none;
+  font-size: 17px;
+  line-height: 1;
+  opacity: 0.7;
+}
+
+.zo-muse-title {
+  flex: none;
   font-weight: 600;
 }
 
-.zo-muse-close {
-  position: absolute;
-  top: 4px;
-  right: 6px;
-  border: 0;
-  background: none;
-  color: inherit;
-  font-size: 16px;
+.zo-muse-about {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  opacity: 0.65;
+}
+
+.zo-muse .zo-muse-close {
+  all: unset;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin: -2px -4px -2px 0;
+  border-radius: 4px;
+  color: var(--color-compose-send-control-button, inherit);
+  font-size: 15px;
+  opacity: 0.7;
   cursor: pointer;
 }
 
-.zo-muse-question {
-  width: 100%;
-  box-sizing: border-box;
-  resize: vertical;
+.zo-muse .zo-muse-close:hover,
+.zo-muse .zo-muse-close:focus-visible {
+  opacity: 1;
+  background: var(
+    --color-compose-send-control-button-background-interactive,
+    color-mix(in srgb, currentcolor 12%, transparent)
+  );
 }
 
-.zo-muse-sent,
-.zo-muse-status {
-  font-size: 12px;
-  opacity: 0.75;
+.zo-muse :is(.zo-muse-close, .zo-muse-label, .zo-muse-answer):focus-visible {
+  outline: 2px solid var(--color-outline-focus, Highlight);
+  outline-offset: 1px;
 }
 
-.zo-muse-ask-button {
-  align-self: flex-start;
+.zo-muse-form {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
 }
 
-.zo-muse-answer {
+.zo-muse .zo-muse-question {
   flex: 1 1 auto;
-  min-height: 60px;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 30px;
+  max-height: 8.5em;
   margin: 0;
-  padding: 8px;
-  overflow: auto;
-  border: 1px solid hsl(0deg 0% 50% / 30%);
+  padding: 4px 6px;
+  border: 1px solid
+    var(
+      --color-compose-recipient-box-border-color,
+      color-mix(in srgb, currentcolor 30%, transparent)
+    );
   border-radius: 4px;
+  outline: 0;
+  background: var(--color-compose-message-content-background, transparent);
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+  line-height: 1.35;
+  resize: none;
+  overflow-y: hidden;
+}
+
+.zo-muse .zo-muse-question:focus {
+  border-color: var(--color-compose-recipient-box-has-focus, currentcolor);
+  box-shadow: none;
+}
+
+.zo-muse .zo-muse-question::placeholder {
+  color: inherit;
+  opacity: 0.5;
+}
+
+.zo-muse .action-button {
+  flex: none;
+  min-height: 30px;
+  box-sizing: border-box;
+  font-size: 15px;
+}
+
+.zo-muse-sent {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+  font-size: 13px;
+}
+
+.zo-muse-note {
+  opacity: 0.65;
+}
+
+.zo-muse .zo-muse-include {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+  font-size: inherit;
+  font-weight: 400;
+  cursor: pointer;
+}
+
+.zo-muse .zo-muse-include input {
+  margin: 0;
+}
+
+.zo-muse-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  opacity: 0.8;
+}
+
+.zo-muse-status:empty {
+  display: none;
+}
+
+.zo-muse[data-state="asking"] .zo-muse-status::before {
+  content: "";
+  flex: none;
+  width: 11px;
+  height: 11px;
+  border: 2px solid color-mix(in srgb, currentcolor 25%, transparent);
+  border-top-color: currentcolor;
+  border-radius: 50%;
+  animation: zo-muse-spin 0.9s linear infinite;
+}
+
+.zo-muse[data-state="failed"] .zo-muse-status {
+  color: light-dark(hsl(4deg 58% 40%), hsl(3deg 73% 76%));
+  opacity: 1;
+}
+
+.zo-muse .zo-muse-answer {
+  max-height: min(28vh, 240px);
+  margin: 0;
+  padding: 6px 8px;
+  overflow: auto;
+  border: 1px solid
+    var(
+      --color-compose-recipient-box-border-color,
+      color-mix(in srgb, currentcolor 30%, transparent)
+    );
+  border-radius: 4px;
+  background: var(--color-compose-message-content-background, transparent);
+  color: inherit;
   font: inherit;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -602,19 +805,62 @@ mark.zo-inline {
 
 .zo-muse-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
-.zo-muse-label {
-  border: 1px solid transparent;
+/* One choice of three, drawn as one control. */
+.zo-muse-labels {
+  display: inline-flex;
+  margin-right: auto;
+  border: 1px solid
+    var(
+      --color-compose-recipient-box-border-color,
+      color-mix(in srgb, currentcolor 30%, transparent)
+    );
   border-radius: 4px;
-  background: none;
+  background: var(--color-compose-message-content-background, transparent);
+}
+
+.zo-muse .zo-muse-label {
+  all: unset;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  box-sizing: border-box;
+  min-height: 28px;
+  padding: 0 9px;
+  font-size: 14px;
+  opacity: 0.7;
   cursor: pointer;
 }
 
-.zo-muse-label.zo-mine {
-  border-color: hsl(0deg 0% 50% / 60%);
+.zo-muse .zo-muse-label + .zo-muse-label {
+  border-left: 1px solid color-mix(in srgb, currentcolor 15%, transparent);
+}
+
+.zo-muse .zo-muse-label:first-child {
+  border-radius: 3px 0 0 3px;
+}
+
+.zo-muse .zo-muse-label:last-child {
+  border-radius: 0 3px 3px 0;
+}
+
+.zo-muse .zo-muse-label:hover {
+  opacity: 1;
+}
+
+.zo-muse .zo-muse-label.zo-mine {
+  background: color-mix(in srgb, hsl(217deg 85% 60%) 22%, transparent);
+  box-shadow: inset 0 0 0 1px hsl(217deg 85% 60%);
+  opacity: 1;
+}
+
+.zo-muse-label-glyph {
+  font-size: 12px;
+  line-height: 1;
 }
 
 /* The edit button shows on Muse's own messages only. */
