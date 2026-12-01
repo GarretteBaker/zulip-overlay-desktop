@@ -529,7 +529,7 @@ mark.zo-inline {
   cursor: pointer;
 }
 
-.zo-muse-button.zo-muse-open {
+.zo-muse-slot .zo-muse-button.zo-muse-open {
   opacity: 1;
   background-color: var(
     --color-compose-control-button-background-hover,
@@ -537,12 +537,13 @@ mark.zo-inline {
   );
 }
 
-.zo-muse-button.zo-muse-off {
+.zo-muse-slot .zo-muse-button.zo-muse-off,
+.zo-muse-slot .zo-muse-button.zo-muse-off:hover {
   opacity: 0.3;
   cursor: default;
 }
 
-.zo-muse-button.zo-muse-off:hover {
+.zo-muse-slot .zo-muse-button.zo-muse-off:hover {
   background-color: transparent;
 }
 

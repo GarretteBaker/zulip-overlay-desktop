@@ -2460,6 +2460,7 @@
     ["\u{1F7E1}", "read, not verified", "Read"],
     ["\u{1F7E2}", "endorsed", "Endorsed"],
   ];
+  const NO_MUSE_TOPIC = "give the draft a channel topic first";
   const MUSE_POLL_DELAYS = [2000, 3000, 5000]; // Then every ten seconds.
   const MUSE_POLL_LIMIT = 5 * 60_000;
 
@@ -2857,7 +2858,12 @@
     $ask.addEventListener("click", async () => {
       const context = museContext();
       const question = $question.value.trim();
-      if (context === undefined || question === "") {
+      if (context === undefined) {
+        finish("failed", `Not asked: ${NO_MUSE_TOPIC}.`);
+        return;
+      }
+
+      if (question === "") {
         $question.focus();
         return;
       }
@@ -2929,7 +2935,16 @@
   async function nameMuseTopic() {
     const context = museContext();
     const $about = state.musePanel?.querySelector(".zo-muse-about");
-    if (context === undefined || $about === undefined || $about === null) {
+    if ($about === undefined || $about === null) {
+      return;
+    }
+
+    // The topic was cleared, or the draft now goes somewhere else.
+    if (context === undefined) {
+      if ($about.textContent !== NO_MUSE_TOPIC) {
+        $about.textContent = NO_MUSE_TOPIC;
+      }
+
       return;
     }
 
