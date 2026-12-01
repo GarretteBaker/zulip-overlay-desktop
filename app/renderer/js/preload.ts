@@ -16,6 +16,13 @@ contextBridge.exposeInMainWorld("zulip_overlay", {
     body: unknown,
     token: string | undefined,
   ) => ipcRenderer.invoke("overlay-request", method, path, body, token),
+  // The same, to Muse's compose API (Ask Muse, edits of Muse's replies).
+  muse: async (
+    method: string,
+    path: string,
+    body: unknown,
+    token: string | undefined,
+  ) => ipcRenderer.invoke("overlay-request", method, path, body, token, "muse"),
 });
 
 ipcRenderer.on("logout", () => {

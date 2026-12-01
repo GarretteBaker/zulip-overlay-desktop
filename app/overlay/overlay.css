@@ -519,6 +519,122 @@ mark.zo-inline {
   font-weight: 400;
 }
 
+/* -------------------------------------------------------------------- Muse */
+
+/* Placed by the script just above the compose box's top right corner. */
+.zo-muse-button {
+  position: fixed;
+  z-index: 290;
+  padding: 2px 8px;
+  border: 1px solid hsl(0deg 0% 50% / 40%);
+  border-radius: 4px;
+  background: var(--color-background, hsl(0deg 0% 100%));
+  color: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.zo-muse {
+  position: fixed;
+  z-index: 291;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: min(520px, 90vw);
+  max-height: 60vh;
+  padding: 10px 12px;
+  border: 1px solid hsl(0deg 0% 50% / 40%);
+  border-radius: 6px;
+  background: var(--color-background, hsl(0deg 0% 100%));
+  box-shadow: 0 4px 16px hsl(0deg 0% 0% / 25%);
+  font-size: 13px;
+}
+
+.zo-muse[hidden],
+.zo-muse [hidden] {
+  display: none;
+}
+
+.zo-muse-about {
+  padding-right: 24px;
+  font-weight: 600;
+}
+
+.zo-muse-close {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.zo-muse-question {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+}
+
+.zo-muse-sent,
+.zo-muse-status {
+  font-size: 12px;
+  opacity: 0.75;
+}
+
+.zo-muse-ask-button {
+  align-self: flex-start;
+}
+
+.zo-muse-answer {
+  flex: 1 1 auto;
+  min-height: 60px;
+  margin: 0;
+  padding: 8px;
+  overflow: auto;
+  border: 1px solid hsl(0deg 0% 50% / 30%);
+  border-radius: 4px;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.zo-muse-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.zo-muse-label {
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: none;
+  cursor: pointer;
+}
+
+.zo-muse-label.zo-mine {
+  border-color: hsl(0deg 0% 50% / 60%);
+}
+
+/* The edit button shows on Muse's own messages only. */
+.message_row:not(.zo-muse-reply) .zo-muse-edit {
+  display: none;
+}
+
+.zo-bar .zo-muse-ask {
+  display: inline-flex;
+  align-items: center;
+}
+
+.zo-bar .zo-muse-ask input {
+  width: 260px;
+}
+
+.zo-bar:has(.zo-muse-ask) {
+  display: flex;
+}
+
 /* ----------------------------------------------------------------- notices */
 
 /* Bottom left, no wider than the left sidebar, so it never covers the
@@ -701,6 +817,13 @@ mark.zo-inline {
   overflow: visible;
   opacity: 1;
   white-space: normal;
+}
+
+.zo-off-muse .zo-muse-button,
+.zo-off-muse .zo-muse,
+.zo-off-muse .zo-muse-edit,
+.zo-off-muse .zo-muse-ask {
+  display: none;
 }
 
 .zo-off-inline mark.zo-inline,

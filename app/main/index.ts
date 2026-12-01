@@ -20,6 +20,7 @@ import windowStateKeeper from "electron-window-state";
 import * as ConfigUtil from "../common/config-util.ts";
 import {
   isOverlayUrl,
+  museComposeUrl,
   overlayServiceUrl,
   upstreamVersion,
 } from "../common/overlay-config.ts";
@@ -298,7 +299,8 @@ function createMainWindow(): BrowserWindow {
   );
 
   // Zulip overlay: relay a request from the overlay script to the overlay
-  // service. Only pages of an overlay organization may call it.
+  // service, or with `to` "muse" to Muse's compose API. Only pages of an
+  // overlay organization may call it.
   ipcMain.handle(
     "overlay-request",
     async (
@@ -307,6 +309,7 @@ function createMainWindow(): BrowserWindow {
       path: string,
       body: unknown,
       token: string | undefined,
+      to?: "muse",
     ) => {
       if (!isOverlayUrl(event.senderFrame?.url ?? "")) {
         throw new Error("overlay-request from a page outside the overlay");
@@ -316,9 +319,14 @@ function createMainWindow(): BrowserWindow {
         throw new Error(`overlay-request path must start with /: ${path}`);
       }
 
+      if (to !== undefined && to !== "muse") {
+        throw new Error(`overlay-request to an unknown service: ${String(to)}`);
+      }
+
       // A status of 0 tells the overlay script the service is unreachable;
       // it then hides its vote controls and tells the user.
-      const response = await fetch(overlayServiceUrl + path, {
+      const base = to === "muse" ? museComposeUrl : overlayServiceUrl;
+      const response = await fetch(base + path, {
         method,
         headers: {
           "Content-Type": "application/json",

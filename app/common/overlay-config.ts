@@ -11,6 +11,10 @@ export const overlayHosts = (
 export const overlayServiceUrl =
   process.env.ZULIP_OVERLAY_SERVICE ?? "https://mcp.iliad.ac/overlay";
 
+// Where Muse's compose API (Ask Muse, edits of Muse's replies) lives.
+export const museComposeUrl =
+  process.env.ZULIP_OVERLAY_MUSE ?? "https://mcp.iliad.ac/muse/compose";
+
 // The zulip-desktop release this fork is based on. Change it when merging a
 // newer upstream release.
 export const upstreamVersion = "5.14.2";

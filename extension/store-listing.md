@@ -54,6 +54,12 @@ and the user list hidden; the privacy policy is `PRIVACY.md` in this repository.
 - **Privacy policy URL**: required once any data use is ticked. None exists yet; a short page
   stating the above is needed (for example in this repository's README or on iliad.ac).
 
+## Before a version with Ask Muse is uploaded (1 December 2026, not done)
+
+The answers above say "No message text is sent". With Ask Muse, the user's question and draft go
+to `https://mcp.iliad.ac/muse/compose` when they ask (see `PRIVACY.md`). The data-use answer for
+*Website content* and the description must be changed in the dashboard with that upload.
+
 ## After the first listing
 
 The item gets an id. With that id and OAuth credentials for the Chrome Web Store API, the release
