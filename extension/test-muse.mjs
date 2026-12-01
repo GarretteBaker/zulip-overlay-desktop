@@ -5,7 +5,7 @@
 //
 //   node extension/test-muse.mjs
 //
-// What it cannot show: where the button lands on Zulip's real page, and
+// What it cannot show: how the controls look on Zulip's real page, and
 // anything about the real Muse. See extension/README.md.
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -44,13 +44,33 @@ function row(id, selected) {
       <div class="message_content">text</div></div></div></div>`;
 }
 
+// Zulip's compose box as far as the overlay looks at it: the banner area,
+// the topic box, the text box and the row of compose buttons.
+const stockCompose = (topic) => `<div id="compose"><div class="message_comp">
+  <div id="compose_banners"></div>
+  <input id="stream_message_recipient_topic" value="${topic}">
+  <textarea id="compose-textarea">my draft</textarea>
+  <div id="message-formatting-controls-container">
+    <div class="compose-scrollable-buttons compose-control-buttons-container">
+      <div class="compose_control_button_container">
+        <a role="button" class="compose_control_button zulip-icon zulip-icon-smile-bigger emoji_map"></a></div>
+      <div class="compose_control_button_container">
+        <a role="button" class="saved_snippets_widget compose_control_button zulip-icon zulip-icon-message-square-text"></a></div>
+      <div class="divider"></div>
+      <a role="button" class="compose_control_button zulip-icon zulip-icon-link"></a>
+    </div>
+  </div></div></div>`;
+
 // A page of the organization narrowed to one topic, with the overlay script
 // started in it. `muse` answers the compose API: (method, path, body) =>
-// {status, body}; leave it out for an app with no relay to Muse.
+// {status, body}; leave it out for an app with no relay to Muse. `stock`
+// false gives a page with the text box but none of Zulip's compose markup
+// around it.
 async function page({
   muse,
   topic = "plans",
   hash = "#narrow/channel/30-general/topic/plans",
+  stock = true,
 } = {}) {
   const dom = new JSDOM(
     `<body><input name="csrfmiddlewaretoken" value="csrf">
@@ -65,8 +85,12 @@ async function page({
           <div class="message-header-contents"></div></div>
         ${row(102, false)}
       </div>
-      <input id="stream_message_recipient_topic" value="${topic}">
-      <textarea id="compose-textarea">my draft</textarea></body>`,
+      ${
+        stock
+          ? stockCompose(topic)
+          : `<input id="stream_message_recipient_topic" value="${topic}">
+             <textarea id="compose-textarea">my draft</textarea>`
+      }</body>`,
     {
       url: `https://alignment-theory.zulipchat.com/${hash}`,
       runScripts: "outside-only",
@@ -84,6 +108,18 @@ async function page({
         : this.parentNode;
     },
   });
+  // Jsdom has no pseudo-elements; the overlay asks for one to learn whether
+  // the page's stylesheet has the glyph it wants from Zulip's icon font.
+  const realStyle = window.getComputedStyle.bind(window);
+  window.getComputedStyle = ($element, pseudo) =>
+    pseudo === "::before"
+      ? {
+          content:
+            stock && $element.classList.contains("zulip-icon-smart-toy")
+              ? '"\\e900"'
+              : "none",
+        }
+      : realStyle($element);
   // Waits (between polls, before placing the button) take no real time.
   const realTimeout = window.setTimeout.bind(window);
   window.setTimeout = (run, delay, ...rest) =>
@@ -190,9 +226,21 @@ function standInMuse({
   };
 }
 
+function key($element, name, more = {}) {
+  const event = new $element.ownerDocument.defaultView.KeyboardEvent(
+    "keydown",
+    {key: name, bubbles: true, cancelable: true, ...more},
+  );
+  $element.dispatchEvent(event);
+  return event;
+}
+
 function click($element) {
   $element.dispatchEvent(
-    new $element.ownerDocument.defaultView.MouseEvent("click", {bubbles: true}),
+    new $element.ownerDocument.defaultView.MouseEvent("click", {
+      bubbles: true,
+      cancelable: true,
+    }),
   );
 }
 
@@ -250,7 +298,7 @@ const tests = {
     assert.equal($panel.hidden, false);
     assert.equal(
       $panel.querySelector(".zo-muse-about").textContent,
-      "Ask Muse about general > plans",
+      "general > plans",
     );
     $panel.querySelector(".zo-muse-question").value = " What did we decide? ";
     click($panel.querySelector(".zo-muse-ask-button"));
@@ -282,13 +330,104 @@ const tests = {
     );
     // The overlay sent nothing to Zulip: no message, no reaction, no sign-in code.
     assert.deepEqual(seen.zulipWrites, []);
-    // Closing keeps the answer; the button opens the same panel again.
-    click($panel.querySelector(".zo-muse-close"));
+    // Inserting closes the panel and keeps the answer; the button opens the
+    // same panel again, and its close button closes it.
     assert.equal($panel.hidden, true);
+    assert.equal(document.activeElement, $compose);
     click(document.querySelector(".zo-muse-button"));
     await settle(window, 3);
     assert.equal($panel.hidden, false);
     assert.equal($answer.hidden, false);
+    click($panel.querySelector(".zo-muse-close"));
+    assert.equal($panel.hidden, true);
+  },
+
+  async "the button is one of Zulip's compose buttons and the panel is inside the compose box"() {
+    const view = await page({muse: standInMuse()});
+    const {window, document} = view;
+    document.querySelector("#compose-textarea").focus();
+    await settle(window, 3);
+    const $button = document.querySelector(".zo-muse-button");
+    const $slot = $button.parentElement;
+    assert.ok(
+      $slot.previousElementSibling.firstElementChild.classList.contains(
+        "saved_snippets_widget",
+      ),
+    );
+    for (const name of ["compose_control_button", "zulip-icon-smart-toy"]) {
+      assert.ok($button.classList.contains(name));
+    }
+
+    assert.ok($slot.classList.contains("compose_button_tooltip"));
+    assert.equal($slot.dataset.tippyContent, "Ask Muse");
+    assert.equal(document.querySelectorAll(".zo-muse-button").length, 1);
+    // Zulip closes its compose box on a click outside it, so the panel
+    // must be inside: right after the banners, above the topic box.
+    const $panel = await openPanel(view);
+    assert.equal($panel.previousElementSibling.id, "compose_banners");
+    assert.ok(document.querySelector("#compose").contains($panel));
+    assert.ok($button.classList.contains("zo-muse-open"));
+    assert.equal(
+      document.activeElement,
+      $panel.querySelector(".zo-muse-question"),
+    );
+  },
+
+  async "without Zulip's row of compose buttons a plain button goes under the text box"() {
+    const view = await page({muse: standInMuse(), stock: false});
+    const {window, document} = view;
+    document.querySelector("#compose-textarea").focus();
+    await settle(window, 3);
+    const $button = document.querySelector(".zo-muse-button");
+    assert.equal($button.textContent, "Ask Muse");
+    assert.equal(
+      $button.parentElement.previousElementSibling.id,
+      "compose-textarea",
+    );
+    const $panel = await openPanel(view);
+    assert.equal($panel.nextElementSibling.id, "compose-textarea");
+    assert.equal($panel.hidden, false);
+  },
+
+  async "Enter asks, Escape closes the panel and not the compose box, and the button shows what waits"() {
+    const view = await page({muse: standInMuse({answer: "Short."})});
+    const {window, document, seen} = view;
+    const heard = [];
+    document.addEventListener("keydown", (event) => {
+      heard.push(event.key); // What Zulip's own shortcuts would hear.
+    });
+    const $panel = await openPanel(view);
+    const $button = document.querySelector(".zo-muse-button");
+    const $question = $panel.querySelector(".zo-muse-question");
+    $question.value = "line one";
+    assert.equal(
+      key($question, "Enter", {shiftKey: true}).defaultPrevented,
+      false,
+    );
+    assert.equal(seen.muse.filter((call) => call.path === "/ask").length, 0);
+    assert.equal(key($question, "Enter").defaultPrevented, true);
+    assert.equal(seen.muse.filter((call) => call.path === "/ask").length, 1);
+    assert.equal($panel.dataset.state, "asking");
+    // Closed while Muse works: the draft has the caret, the button a mark.
+    key($question, "Escape");
+    assert.equal($panel.hidden, true);
+    assert.equal(
+      document.activeElement,
+      document.querySelector("#compose-textarea"),
+    );
+    assert.ok($button.classList.contains("zo-muse-busy"));
+    await settle(window);
+    assert.ok($button.classList.contains("zo-muse-ready"));
+    assert.equal(
+      $button.parentElement.dataset.tippyContent,
+      "Ask Muse: an answer is waiting",
+    );
+    click($button);
+    await settle(window, 3);
+    assert.equal($panel.hidden, false);
+    assert.equal($panel.querySelector(".zo-muse-answer").textContent, "Short.");
+    assert.ok(!$button.classList.contains("zo-muse-ready"));
+    assert.deepEqual(heard, []);
   },
 
   async "the user picks the label and the selected message goes only when ticked"() {
@@ -344,6 +483,12 @@ const tests = {
     assert.equal($panel.querySelector(".zo-muse-answer").hidden, true);
     assert.equal($panel.querySelector(".zo-muse-actions").hidden, true);
     assert.equal($panel.querySelector(".zo-muse-ask-button").disabled, false);
+    // Read, closed, opened again: the refusal is not repeated.
+    click($panel.querySelector(".zo-muse-close"));
+    click(view.document.querySelector(".zo-muse-button"));
+    await settle(view.window, 3);
+    assert.equal($panel.hidden, false);
+    assert.equal($panel.querySelector(".zo-muse-status").textContent, "");
 
     const dying = (method, path_) =>
       path_ === "/me"
@@ -371,6 +516,11 @@ const tests = {
     const noTopic = await page({muse: standInMuse(), topic: ""});
     noTopic.document.querySelector("#compose-textarea").focus();
     await settle(noTopic.window, 3);
+    assert.ok(
+      noTopic.document
+        .querySelector(".zo-muse-button")
+        .classList.contains("zo-muse-off"),
+    );
     click(noTopic.document.querySelector(".zo-muse-button"));
     await settle(noTopic.window, 3);
     assert.equal(noTopic.document.querySelector(".zo-muse"), null);
@@ -414,10 +564,24 @@ const tests = {
         '.message_row[data-message-id="101"] .zo-muse-edit',
       ),
     );
+    // The instruction is typed under the message; Escape takes it away
+    // and asks nothing.
+    const $row = document.querySelector('.message_row[data-message-id="101"]');
+    assert.notEqual($row.querySelector(".zo-meta .zo-muse-ask"), null);
+    key(document.querySelector(".zo-muse-ask input"), "Escape");
+    assert.equal(document.querySelector(".zo-muse-ask"), null);
+    assert.equal(seen.muse.filter((call) => call.path === "/edit").length, 0);
+    click($row.querySelector(".zo-muse-edit"));
     const $input = document.querySelector(".zo-muse-ask input");
     $input.value = "The meeting was on the 12th.";
     $input.dispatchEvent(
       new window.KeyboardEvent("keydown", {key: "Enter", bubbles: true}),
+    );
+    // From then on the row says what Muse is doing, in place of the box.
+    assert.equal($input.hidden, true);
+    assert.equal(
+      document.querySelector(".zo-muse-ask-status").textContent,
+      "Asking Muse…",
     );
     await settle(window);
     const edit = seen.muse.find((call) => call.path === "/edit");
