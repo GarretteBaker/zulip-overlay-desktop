@@ -37,8 +37,8 @@ for testing.
 
 ## What is sent to Muse, and only when you ask it
 
-Nothing goes to Muse until you press "Ask Muse" in the panel above the compose box, or ask Muse
-to edit one of its replies. Then:
+Nothing goes to Muse until you press "Ask" in the Ask Muse panel (opened with the Ask Muse
+button among the compose box's buttons), or ask Muse to edit one of its replies. Then:
 
 - **Who you are**: the same overlay token, which tells Muse your Zulip user id.
 - **For a question**: the question you typed; the text in your compose box at that moment (your

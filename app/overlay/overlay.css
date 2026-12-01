@@ -681,7 +681,7 @@ mark.zo-inline {
 }
 
 .zo-muse :is(.zo-muse-close, .zo-muse-label, .zo-muse-answer):focus-visible {
-  outline: 2px solid var(--color-outline-focus, Highlight);
+  outline: 2px solid var(--color-outline-button-focus, Highlight);
   outline-offset: 1px;
 }
 
@@ -788,6 +788,7 @@ mark.zo-inline {
 }
 
 .zo-muse .zo-muse-answer {
+  box-sizing: border-box;
   max-height: min(28vh, 240px);
   margin: 0;
   padding: 6px 8px;
@@ -812,52 +813,59 @@ mark.zo-inline {
   gap: 6px;
 }
 
-/* One choice of three, drawn as one control. */
+/* One choice of three, drawn as one control: the buttons share their inner
+   borders, and the chosen one's border is on top. */
 .zo-muse-labels {
   display: inline-flex;
   margin-right: auto;
-  border: 1px solid
-    var(
-      --color-compose-recipient-box-border-color,
-      color-mix(in srgb, currentcolor 30%, transparent)
-    );
   border-radius: 4px;
   background: var(--color-compose-message-content-background, transparent);
 }
 
 .zo-muse .zo-muse-label {
   all: unset;
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 5px;
   box-sizing: border-box;
-  min-height: 28px;
+  min-height: 30px;
   padding: 0 9px;
+  border: 1px solid
+    var(
+      --color-compose-recipient-box-border-color,
+      color-mix(in srgb, currentcolor 30%, transparent)
+    );
+  color: color-mix(in srgb, currentcolor 70%, transparent);
   font-size: 14px;
-  opacity: 0.7;
   cursor: pointer;
 }
 
 .zo-muse .zo-muse-label + .zo-muse-label {
-  border-left: 1px solid color-mix(in srgb, currentcolor 15%, transparent);
+  margin-left: -1px;
 }
 
 .zo-muse .zo-muse-label:first-child {
-  border-radius: 3px 0 0 3px;
+  border-radius: 4px 0 0 4px;
 }
 
 .zo-muse .zo-muse-label:last-child {
-  border-radius: 0 3px 3px 0;
+  border-radius: 0 4px 4px 0;
 }
 
 .zo-muse .zo-muse-label:hover {
-  opacity: 1;
+  color: inherit;
 }
 
 .zo-muse .zo-muse-label.zo-mine {
+  z-index: 1;
+  border-color: hsl(217deg 85% 60%);
   background: color-mix(in srgb, hsl(217deg 85% 60%) 22%, transparent);
-  box-shadow: inset 0 0 0 1px hsl(217deg 85% 60%);
-  opacity: 1;
+  color: inherit;
+}
+
+.zo-muse .zo-muse-label:focus-visible {
+  z-index: 2;
 }
 
 .zo-muse-label-glyph {
@@ -945,6 +953,14 @@ mark.zo-inline {
   color: hsl(30deg 60% 20%);
   font-size: 12px;
   cursor: pointer;
+}
+
+/* Without the left sidebar (hidden by the user, or by Zulip in a narrow
+   window) the bottom left corner is the compose box; the script then puts
+   the notice under the top bar instead. */
+.zo-notice.zo-notice-top {
+  top: 48px;
+  bottom: auto;
 }
 
 /* When the overlay service cannot be reached, hide what depends on it.

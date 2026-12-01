@@ -150,6 +150,7 @@
     muse: undefined, // {user_id, muse_user_id, limits} once Muse's API answers
     musePanel: undefined, // The Ask Muse panel, kept while hidden
     museChannels: new Map(), // Channel id -> its name, for the panel's heading
+    museStock: false, // Whether Zulip's row of compose buttons was found
   };
   const VERSION = "0.3.4-alpha";
   globalThis.__zulipOverlay = {version: VERSION, state};
@@ -400,6 +401,13 @@
     $notice.addEventListener("click", () => {
       $notice.remove();
     });
+    // The stylesheet keeps it over the left sidebar; where that is not
+    // drawn, the same corner is the compose box.
+    const $sidebar = document.querySelector("#left-sidebar-container");
+    $notice.classList.toggle(
+      "zo-notice-top",
+      $sidebar === null || $sidebar.getBoundingClientRect().width === 0,
+    );
     document.body.append($notice);
   }
 
@@ -2593,6 +2601,17 @@
     return icon;
   }
 
+  // A tooltip: Zulip's own kind where its compose buttons were found (it
+  // draws one for any element of this class), the browser's elsewhere.
+  function museTip($element, text) {
+    if (state.museStock) {
+      $element.classList.add("tippy-zulip-delayed-tooltip");
+      $element.dataset.tippyContent = text;
+    } else {
+      $element.title = text;
+    }
+  }
+
   // The compose-box button shows what the panel is doing while it is closed.
   function markMuseButton() {
     const $button = document.querySelector(".zo-muse-button");
@@ -2622,6 +2641,10 @@
     const $slot = $button.parentElement;
     if ($slot.classList.contains("compose_button_tooltip")) {
       $slot.dataset.tippyContent = tip;
+      // Zulip reads the attribute when it first shows the tooltip; after
+      // that the tooltip itself has to be told, where this script can
+      // reach it (it cannot from a browser extension).
+      $slot._tippy?.setContent(tip);
     } else {
       $button.title = tip;
     }
@@ -2698,7 +2721,7 @@
     const $about = element("span", "zo-muse-about");
     const $close = element("button", "zo-muse-close");
     $close.type = "button";
-    $close.title = "Close (Esc). The answer is kept until you ask again.";
+    museTip($close, "Close (Esc); the answer is kept");
     $close.setAttribute("aria-label", "Close Ask Muse");
     const $cross = element("i", "zulip-icon zulip-icon-close");
     $cross.setAttribute("aria-hidden", "true");
@@ -2720,7 +2743,7 @@
       "Ask",
     );
     $ask.type = "button";
-    $ask.title = "Ask Muse (Enter)";
+    museTip($ask, "Ask Muse (Enter)");
     $form.append($question, $ask);
 
     const $sent = element("div", "zo-muse-sent");
@@ -2751,7 +2774,7 @@
     for (const [glyph, meaning, word] of museLabels) {
       const $label = element("button", "zo-muse-label");
       $label.type = "button";
-      $label.title = `Label the inserted block ${glyph}: ${meaning}`;
+      museTip($label, `Label the block ${glyph}: ${meaning}`);
       $label.dataset.label = glyph;
       $label.setAttribute("role", "radio");
       $label.append(
@@ -2774,8 +2797,7 @@
       "Insert into draft",
     );
     $insert.type = "button";
-    $insert.title =
-      "Adds the answer to your draft in a labelled spoiler block. Nothing is sent.";
+    museTip($insert, "Add to your draft as a labelled block; nothing is sent");
     $insert.addEventListener("click", async () => {
       const $textarea = document.querySelector("#compose-textarea");
       if ($textarea === null || $textarea.offsetParent === null) {
@@ -2804,7 +2826,7 @@
       "Copy",
     );
     $copy.type = "button";
-    $copy.title = "Copy the answer's text, without a label";
+    museTip($copy, "Copy the answer's text, without a label");
     $copy.addEventListener("click", async () => {
       await navigator.clipboard.writeText($answer.textContent);
       $status.textContent = "Copied the answer's text, without a label.";
@@ -2827,7 +2849,15 @@
       }
     };
 
-    $question.addEventListener("input", grow);
+    $question.addEventListener("input", () => {
+      grow();
+      // A refusal was about the question as it stood.
+      if ($panel.dataset.state === "failed") {
+        $panel.dataset.state = "idle";
+        $status.textContent = "";
+        fitMuse();
+      }
+    });
     $question.addEventListener("keydown", (event) => {
       if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
         event.preventDefault();
@@ -3034,6 +3064,7 @@
         "#message-formatting-controls-container .compose-control-buttons-container",
       );
       const icon = $row === null ? undefined : museIcon();
+      state.museStock = icon !== undefined;
       if (icon === undefined) {
         $slot.classList.add("zo-muse-plain");
         $button.textContent = "Ask Muse";
@@ -3065,10 +3096,11 @@
         $banners.after($panel);
       }
 
-      // Zulip resizes the text box as the draft grows, after the events
-      // this script hears.
+      // Whatever else is in the compose box changes height after the
+      // events this script hears: the text box as the draft grows, Zulip's
+      // banners as they come and go.
       if (globalThis.ResizeObserver !== undefined) {
-        new ResizeObserver(fitMuse).observe($textarea);
+        new ResizeObserver(fitMuse).observe($panel.parentElement);
       }
     }
 
