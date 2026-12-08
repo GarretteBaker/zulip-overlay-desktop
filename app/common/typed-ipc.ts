@@ -1,4 +1,13 @@
 import type {DndSettings} from "./dnd-util.ts";
+import type {
+  SriAction,
+  SriLibrary,
+  SriMeeting,
+  SriMeetingNotes,
+  SriMeetingTranscript,
+  SriMeetings,
+  SriQuestionDraft,
+} from "./sri.ts";
 import type {MenuProperties, ServerConfig} from "./types.ts";
 
 export type MainMessage = {
@@ -26,6 +35,61 @@ export type MainMessage = {
 };
 
 export type MainCall = {
+  "sri-read": () => SriLibrary;
+  "sri-action": (action: SriAction) => SriLibrary;
+  "sri-import": (paths: string[], projectId: string | null) => SriLibrary;
+  "sri-open": (id: string) => SriLibrary;
+  "sri-view": (id: string) => string | null;
+  // The meetings on this computer, after doing what was asked first:
+  // nothing, looking at Google for new ones, signing in to Google, or
+  // signing out of it.
+  "sri-meetings-open": (
+    first: "list" | "check" | "connect" | "disconnect",
+  ) => SriMeetings;
+  "sri-meetings-waiting": () => number | null;
+  "sri-meeting-notes": (id: string) => SriMeetingNotes;
+  "sri-meeting-transcript": (id: string) => SriMeetingTranscript;
+  // Each of these changes the version named by `digest` and gives the
+  // notes as they are afterwards.
+  "sri-meeting-censor": (
+    id: string,
+    digest: string,
+    change: {flag: number; removed: boolean} | {quote: string},
+  ) => SriMeetingNotes;
+  "sri-meeting-approve": (
+    id: string,
+    digest: string,
+    reviewer: string,
+  ) => SriMeetingNotes;
+  "sri-meeting-publish": (
+    id: string,
+    digest: string,
+    to: "drive" | "sri",
+  ) => SriMeetingNotes;
+  "sri-meeting-retry": (id: string) => SriMeeting[];
+  // From a Zulip page of the overlay's organization: a message to make an
+  // SRI question of. It is handed to the window as "sri-draft-question".
+  "sri-question-from-post": (draft: SriQuestionDraft) => void;
+  // Has the page an artifact is read in find words: anew, the next or
+  // previous match, or no more. What it finds comes back as "sri-found".
+  "sri-reader-find": (
+    words: string,
+    step: "new" | "next" | "previous" | "stop",
+  ) => void;
+  "sri-meeting-save": (
+    id: string,
+    digest: string,
+    summary: string,
+  ) => SriMeetingNotes;
+  // Each gives the meetings as they are afterwards.
+  "sri-meeting-research": (
+    id: string,
+    research: boolean | null,
+  ) => SriMeeting[];
+  "sri-meeting-status": (
+    id: string,
+    status: "done" | "skipped",
+  ) => SriMeeting[];
   "get-server-settings": (domain: string) => ServerConfig;
   "is-online": (url: string) => boolean;
   "overlay-request": (
@@ -40,6 +104,14 @@ export type MainCall = {
 };
 
 export type RendererMessage = {
+  // A question to be made from a Zulip message, or Muse's wording of one.
+  "sri-draft-question": (draft: SriQuestionDraft) => void;
+  // A meeting was fetched or prepared without the window asking.
+  "sri-meetings-changed": () => void;
+  // The keys for finding on the page were pressed inside an artifact.
+  "sri-find": (step: "open" | "next" | "previous") => void;
+  // How many matches an artifact's own page found, and which one it is at.
+  "sri-found": (matches: number, at: number) => void;
   back: () => void;
   "copy-zulip-url": () => void;
   "enter-fullscreen": () => void;

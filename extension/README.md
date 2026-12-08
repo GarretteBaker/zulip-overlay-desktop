@@ -4,13 +4,15 @@ The same overlay the desktop app injects (`app/overlay/overlay.js`, `overlay.css
 content script on `alignment-theory.zulipchat.com`. Nothing else is installed and no second
 browser engine runs.
 
-| File | Job |
-| --- | --- |
-| `bridge.js` | Gives the overlay script the `zulip_overlay.request` call the desktop app's preload script provides. |
-| `background.js` | Relays those requests to the overlay service, and `zulip_overlay.muse` ones to Muse's compose API; the Zulip page's content security policy does not let the page do it. |
-| `build.mjs` | Writes `dist/chromium`, `dist/firefox` and `dist/firefox-selfhosted` (they differ only in the manifest). `--test` adds builds that run logged out on chat.zulip.org against a service on this machine. |
-| `spectator-shim.js` | Test builds only. |
-| `test-muse.mjs` | Checks the Ask Muse code of `overlay.js` against a stand-in page and a stand-in Muse: `node extension/test-muse.mjs`. |
+| File                | Job                                                                                                                                                                                                    |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `bridge.js`         | Gives the overlay script the `zulip_overlay.request` call the desktop app's preload script provides.                                                                                                   |
+| `background.js`     | Relays those requests to the overlay service, and `zulip_overlay.muse` ones to Muse's compose API; the Zulip page's content security policy does not let the page do it.                               |
+| `build.mjs`         | Writes `dist/chromium`, `dist/firefox` and `dist/firefox-selfhosted` (they differ only in the manifest). `--test` adds builds that run logged out on chat.zulip.org against a service on this machine. |
+| `spectator-shim.js` | Test builds only.                                                                                                                                                                                      |
+| `test-muse.mjs`     | Checks the Ask Muse code of `overlay.js` against a stand-in page and a stand-in Muse: `node extension/test-muse.mjs`.                                                                                  |
+| `test-sri.mjs`      | Checks the "SRI question" item of `overlay.js` (desktop app only) against a stand-in page, app and Muse: `node extension/test-sri.mjs`.                                                                |
+| `test-votes.mjs`    | Checks what `overlay.js` draws on a message (vote, Reply, the hover toolbar, the best-voted message) against a stand-in page: `node extension/test-votes.mjs`.                                         |
 
 The extension asks for no permissions beyond running on the organization's Zulip pages. The
 overlay service accepts cross-origin calls, which a token authorises, not a cookie.

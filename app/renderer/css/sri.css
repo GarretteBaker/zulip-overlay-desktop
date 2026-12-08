@@ -1,0 +1,2324 @@
+/* The bar across the top of the window and the SRI page under it.
+
+   Two looks share one page structure. The plain look is the base of this
+   file. The console look (a starship-style command panel, switched on with
+   the "Command panel style" box) is the last section: it changes colours,
+   shapes and type only, never what is on the page. */
+
+/* ------------------------------------------------------------ window */
+
+body {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  overflow: hidden;
+}
+
+/* Zulip and SRI share the space under the bar, SRI on top. Zulip is never
+   taken out of the layout: a web view that loses its box (display: none)
+   may load its page again when it comes back, which is why main.css hides
+   web views with visibility. The script makes Zulip inert while SRI is
+   showing. */
+#content {
+  grid-area: 2 / 1;
+  min-height: 0;
+}
+
+/* ----------------------------------------------------------- top bar */
+
+.app-bar {
+  --bar-text: hsl(200deg 14% 76%);
+  --bar-strong: hsl(0deg 0% 100%);
+  --bar-fill: hsl(169deg 46% 53%);
+  --bar-notice: hsl(41deg 92% 70%);
+
+  grid-area: 1 / 1;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: 34px;
+  padding: 0 14px 0 8px;
+  background: rgb(34 44 49);
+  color: var(--bar-text);
+  font:
+    12px/1 system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
+  white-space: nowrap;
+}
+
+.app-tabs {
+  display: flex;
+  gap: 2px;
+}
+
+.app-tab,
+.app-notice-text,
+.app-notice-close,
+.app-sprint {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.app-tab {
+  padding: 6px 12px;
+  border-radius: 5px;
+  font-weight: 600;
+}
+
+.app-tab:hover {
+  color: var(--bar-strong);
+}
+
+.app-tab[aria-pressed="true"] {
+  background: rgb(255 255 255 / 12%);
+  color: var(--bar-strong);
+}
+
+.app-status {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 16px;
+  min-width: 0;
+}
+
+/* The notice sits in the middle of the bar, the sprint at its right end. */
+.app-notice {
+  display: flex;
+  align-items: center;
+  height: 22px;
+  margin: 0 auto;
+  padding-left: 10px;
+  border-radius: 11px;
+  background: hsl(41deg 92% 70% / 14%);
+  color: var(--bar-notice);
+}
+
+.app-notice::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin-right: 7px;
+  border-radius: 50%;
+  background: currentcolor;
+}
+
+.app-notice-text {
+  padding: 0;
+  font-weight: 600;
+}
+
+.app-notice-close {
+  padding: 0 9px 1px 7px;
+  font-size: 14px;
+  opacity: 0.6;
+}
+
+.app-notice-close:hover {
+  opacity: 1;
+}
+
+.app-sprint {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 0;
+}
+
+.app-sprint:hover {
+  color: var(--bar-strong);
+}
+
+.app-sprint-track {
+  flex: none;
+  width: 120px;
+  height: 6px;
+  border-radius: 3px;
+  background: rgb(255 255 255 / 15%);
+  overflow: hidden;
+}
+
+.app-sprint-fill {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--bar-fill);
+}
+
+.app-sprint-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.app-tab:focus-visible,
+.app-notice-text:focus-visible,
+.app-notice-close:focus-visible,
+.app-sprint:focus-visible {
+  outline: 2px solid var(--bar-strong);
+  outline-offset: 2px;
+}
+
+/* -------------------------------------------------------------- page */
+
+.sri {
+  --sri-bg: hsl(0deg 0% 100%);
+  --sri-rail: hsl(210deg 16% 97%);
+  --sri-text: hsl(210deg 12% 16%);
+  --sri-muted: hsl(210deg 8% 40%);
+  --sri-line: hsl(210deg 14% 89%);
+  --sri-line-strong: hsl(210deg 12% 76%);
+  --sri-hover: hsl(210deg 18% 95%);
+  --sri-accent: hsl(217deg 72% 46%);
+  --sri-accent-text: hsl(0deg 0% 100%);
+  --sri-danger: hsl(4deg 64% 44%);
+  --sri-solved: hsl(151deg 58% 26%);
+  --sri-letter: hsl(214deg 54% 37%);
+  --sri-partial: hsl(40deg 100% 24%);
+
+  /* The tone of what a model wrote: its ground, the lines on that ground,
+     its edge, and words set in it. */
+  --sri-model-tint: hsl(26deg 100% 96%);
+  --sri-model-line: hsl(26deg 58% 81%);
+  --sri-model-soft: hsl(26deg 60% 90%);
+  --sri-model-edge: hsl(26deg 88% 58%);
+  --sri-model-ink: hsl(24deg 76% 33%);
+  --sri-radius: 5px;
+
+  grid-area: 2 / 1;
+  position: relative;
+  z-index: 10; /* Above Zulip's sidebar and its active pane. */
+  display: grid;
+  grid-template-columns: 208px minmax(0, 1fr);
+  min-height: 0;
+  background: var(--sri-bg);
+  color: var(--sri-text);
+  font:
+    13px/1.45 system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
+  cursor: auto;
+  user-select: text;
+}
+
+.sri[hidden] {
+  display: none;
+}
+
+.sri * {
+  box-sizing: border-box;
+}
+
+.sri :where(h1, h2, h3, h4, p, ul, li, fieldset, legend) {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sri :where(button, input, select, textarea) {
+  margin: 0;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+}
+
+.sri :where(button) {
+  cursor: pointer;
+}
+
+.sri :focus-visible {
+  outline: 2px solid var(--sri-accent);
+  outline-offset: 1px;
+}
+
+/* -------------------------------------------------------------- rail */
+
+.sri-rail {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 14px 10px 12px;
+  border-right: 1px solid var(--sri-line);
+  background: var(--sri-rail);
+  overflow: hidden auto;
+}
+
+.sri-rail-head {
+  padding: 2px 8px 12px;
+}
+
+.sri-rail-name {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.sri-nav {
+  display: grid;
+  gap: 1px;
+}
+
+.sri-nav-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--sri-radius);
+  background: transparent;
+  text-align: left;
+}
+
+.sri-nav-item:hover {
+  background: var(--sri-line);
+}
+
+.sri-nav-item[aria-current="page"] {
+  background: var(--sri-line);
+  font-weight: 650;
+}
+
+.sri-nav-count {
+  color: var(--sri-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sri-rail-fill {
+  flex: 1;
+  min-height: 12px;
+}
+
+.sri-skin {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.sri-skin-box {
+  accent-color: var(--sri-accent);
+}
+
+.sri-local {
+  padding: 2px 8px 0;
+  color: var(--sri-muted);
+  font-size: 11px;
+}
+
+/* ------------------------------------------------------ command line */
+
+.sri-body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.sri-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 28px;
+  border-bottom: 1px solid var(--sri-line);
+}
+
+.sri-command {
+  position: relative;
+  flex: 1;
+  max-width: 760px;
+}
+
+/* Finding words on the page: a small bar at the far end of the top bar,
+   there only while it is in use. */
+.sri-find {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 32px;
+  margin-left: auto;
+  padding: 0 4px 0 10px;
+  border: 1px solid var(--sri-line-strong);
+  border-radius: var(--sri-radius);
+  background: var(--sri-bg);
+}
+
+/* Laid out as a row, it would otherwise show even when not in use. */
+.sri-find[hidden] {
+  display: none;
+}
+
+.sri-find:focus-within {
+  border-color: var(--sri-accent);
+}
+
+.sri-find-input {
+  width: 180px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+/* The bar's own edge says where the caret is. */
+.sri-find-input:focus-visible {
+  outline: 0;
+}
+
+.sri-find-count {
+  min-width: 64px;
+  padding: 0 6px;
+  color: var(--sri-muted);
+  font-size: 12px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.sri-find-step {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--sri-muted);
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.sri-find-step:hover {
+  background: var(--sri-hover);
+  color: inherit;
+}
+
+/* Every match, and apart from them the one one is at. The words keep a
+   dark ink on both, whatever the page's own colours. */
+::highlight(sri-find) {
+  background-color: hsl(50deg 100% 74%);
+  color: hsl(210deg 15% 12%);
+}
+
+::highlight(sri-find-current) {
+  background-color: hsl(28deg 100% 62%);
+  color: hsl(210deg 15% 12%);
+}
+
+.sri-command-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 8px 0 10px;
+  border: 1px solid var(--sri-line-strong);
+  border-radius: var(--sri-radius);
+  background: var(--sri-bg);
+  cursor: text;
+}
+
+.sri-command-field:focus-within {
+  border-color: var(--sri-accent);
+  box-shadow: 0 0 0 2px hsl(217deg 72% 46% / 18%);
+}
+
+.sri-prompt {
+  color: var(--sri-muted);
+  font-weight: 700;
+}
+
+.sri-command-input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.sri-command-input:focus-visible {
+  outline: 0;
+}
+
+.sri-kbd {
+  padding: 0 5px;
+  border: 1px solid var(--sri-line-strong);
+  border-radius: 3px;
+  color: var(--sri-muted);
+  font: inherit;
+  font-size: 11px;
+}
+
+.sri-results {
+  position: absolute;
+  inset: calc(100% + 4px) 0 auto;
+  z-index: 3;
+  max-height: 330px;
+  padding: 4px;
+  border: 1px solid var(--sri-line-strong);
+  border-radius: var(--sri-radius);
+  background: var(--sri-bg);
+  box-shadow: 0 6px 20px hsl(210deg 20% 10% / 14%);
+  overflow: auto;
+}
+
+.sri-results[hidden] {
+  display: none;
+}
+
+.sri-result {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  text-align: left;
+}
+
+/* Enter runs the first one. */
+.sri-result:first-child,
+.sri-result:hover,
+.sri-result:focus-visible {
+  background: var(--sri-hover);
+}
+
+.sri-result-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sri-result-detail {
+  color: var(--sri-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* -------------------------------------------------------------- main */
+
+.sri-main {
+  flex: 1;
+  min-height: 0;
+  padding: 22px 28px 32px;
+  overflow: auto;
+}
+
+.sri-main:focus-visible {
+  outline: 0;
+}
+
+.sri-main > * {
+  max-width: 940px;
+}
+
+.sri-status {
+  padding: 6px 28px;
+  border-top: 1px solid var(--sri-line);
+  color: var(--sri-muted);
+  font-size: 12px;
+}
+
+.sri-status:empty {
+  display: none;
+}
+
+.sri-error {
+  color: var(--sri-danger);
+}
+
+.sri-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.sri-head-text {
+  min-width: 0;
+}
+
+.sri-head-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sri-title {
+  font-size: 20px;
+  font-weight: 650;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+.sri-lede {
+  max-width: 70ch;
+  margin-top: 4px;
+  color: var(--sri-muted);
+}
+
+.sri-back {
+  margin-bottom: 10px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--sri-muted);
+}
+
+.sri-back:hover {
+  color: var(--sri-text);
+}
+
+/* ------------------------------------------------- buttons and fields */
+
+.sri-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--sri-line-strong);
+  border-radius: var(--sri-radius);
+  background: var(--sri-bg);
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.sri-button:hover {
+  border-color: var(--sri-muted);
+  background: var(--sri-hover);
+}
+
+.sri-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.sri-primary {
+  border-color: var(--sri-accent);
+  background: var(--sri-accent);
+  color: var(--sri-accent-text);
+}
+
+.sri-primary:hover {
+  border-color: var(--sri-accent);
+  background: var(--sri-accent);
+  filter: brightness(1.1);
+}
+
+.sri-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--sri-accent);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.sri-link:hover {
+  text-decoration: underline;
+}
+
+.sri-danger {
+  color: var(--sri-danger);
+}
+
+/* Clicked once, asking to be clicked again. */
+.sri-danger[data-armed] {
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+.sri-input,
+.sri-select,
+.sri-textarea {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--sri-line-strong);
+  border-radius: var(--sri-radius);
+  background: var(--sri-bg);
+}
+
+.sri-input,
+.sri-select {
+  height: 28px;
+}
+
+.sri-textarea {
+  padding: 7px 9px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.sri-inline-form {
+  display: flex;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.sri-form-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 8px;
+}
+
+.sri-form-row > .sri-select {
+  width: auto;
+  max-width: 210px;
+}
+
+.sri-spacer {
+  flex: 1;
+}
+
+/* -------------------------------------------------------- command deck */
+
+.sri-deck {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.sri-tile {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  padding: 12px 14px 14px;
+  border: 1px solid var(--sri-line-strong);
+  border-radius: var(--sri-radius);
+  background: var(--sri-bg);
+  text-align: left;
+}
+
+.sri-tile:hover {
+  border-color: var(--sri-accent);
+  background: var(--sri-hover);
+}
+
+.sri-tile-label {
+  font-weight: 650;
+}
+
+.sri-tile-count {
+  font-size: 30px;
+  font-weight: 650;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.sri-tile-note {
+  color: var(--sri-muted);
+  font-size: 12px;
+}
+
+.sri-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+/* ------------------------------------------------- sections and rows */
+
+.sri-section {
+  margin-top: 26px;
+}
+
+.sri-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--sri-line-strong);
+}
+
+.sri-heading {
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.sri-count {
+  color: var(--sri-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sri-empty {
+  max-width: 70ch;
+  padding: 10px 0;
+  color: var(--sri-muted);
+}
+
+/* What went wrong, in the words of whatever failed. */
+.sri-problem {
+  max-width: 70ch;
+  color: var(--sri-danger);
+  overflow-wrap: anywhere;
+}
+
+.sri-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 28px;
+}
+
+.sri-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 1px solid var(--sri-line);
+}
+
+.sri-row-main {
+  flex: 1;
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+  padding: 8px 6px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+
+.sri-row-main:hover {
+  background: var(--sri-hover);
+}
+
+/* One line: what it is, its name, when. */
+.sri-row-line {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.sri-kind {
+  flex: none;
+  width: 64px;
+  color: var(--sri-muted);
+  font-size: 12px;
+}
+
+.sri-row-title {
+  min-width: 0;
+  font-weight: 550;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sri-row-line > .sri-row-title {
+  flex: 1;
+}
+
+.sri-row-meta {
+  color: var(--sri-muted);
+  font-size: 12px;
+}
+
+.sri-row-go {
+  color: var(--sri-accent);
+  font-size: 12px;
+  font-weight: 550;
+}
+
+.sri-tags {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+  max-width: 30%;
+}
+
+.sri-tag {
+  padding: 0 6px;
+  border: 1px solid var(--sri-line-strong);
+  border-radius: 3px;
+  color: var(--sri-muted);
+  font-size: 11px;
+  line-height: 18px;
+}
+
+.sri-row-actions {
+  flex: none;
+  display: flex;
+  gap: 12px;
+  padding-right: 6px;
+}
+
+.sri-drop {
+  width: 100%;
+  margin-bottom: 6px;
+  padding: 12px;
+  border: 1px dashed var(--sri-line-strong);
+  border-radius: var(--sri-radius);
+  background: transparent;
+  color: var(--sri-muted);
+  text-align: center;
+}
+
+.sri-drop:hover {
+  border-color: var(--sri-accent);
+  color: var(--sri-text);
+}
+
+.sri-drop-overlay {
+  position: absolute;
+  inset: 8px;
+  z-index: 5;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed var(--sri-accent);
+  border-radius: 8px;
+  background: var(--sri-bg);
+  font-size: 16px;
+  font-weight: 650;
+  opacity: 0.94;
+  pointer-events: none;
+}
+
+.sri-dragging > .sri-drop-overlay {
+  display: flex;
+}
+
+/* ----------------------------------------------------------- schedule */
+
+.sri-timeline {
+  margin: 14px 0 4px;
+}
+
+.sri-timeline-track {
+  position: relative;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--sri-line);
+}
+
+.sri-timeline-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 4px;
+  background: var(--sri-accent);
+}
+
+/* Where the event falls. */
+.sri-timeline-mark {
+  position: absolute;
+  top: -4px;
+  width: 2px;
+  height: 16px;
+  margin-left: -1px;
+  background: var(--sri-text);
+}
+
+.sri-timeline-ends {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 5px;
+  color: var(--sri-muted);
+  font-size: 11px;
+}
+
+.sri-timeline-text {
+  margin-top: 2px;
+}
+
+/* ------------------------------------------------------------ project */
+
+.sri-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--sri-line);
+}
+
+.sri-step-label {
+  flex: 1;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.sri-step-box {
+  flex: none;
+  margin-top: 3px;
+  accent-color: var(--sri-accent);
+}
+
+.sri-step-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sri-step-box:checked + .sri-step-text {
+  color: var(--sri-muted);
+  text-decoration: line-through;
+}
+
+.sri-notes {
+  margin-top: 8px;
+}
+
+/* ------------------------------------------------ questions and answers */
+
+.sri-segments {
+  flex: none;
+  display: flex;
+  border: 1px solid var(--sri-line-strong);
+  border-radius: var(--sri-radius);
+  overflow: hidden;
+}
+
+.sri-segment {
+  padding: 4px 10px;
+  border: 0;
+  border-right: 1px solid var(--sri-line-strong);
+  background: transparent;
+  font-size: 12px;
+}
+
+.sri-segment:last-child {
+  border-right: 0;
+}
+
+.sri-segment[aria-pressed="true"] {
+  background: var(--sri-text);
+  color: var(--sri-bg);
+}
+
+.sri-segment-count {
+  margin-left: 3px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.65;
+}
+
+.sri-question {
+  border-bottom: 1px solid var(--sri-line);
+}
+
+.sri-question-summary {
+  position: relative;
+  display: grid;
+  gap: 1px;
+  padding: 9px 6px 9px 22px;
+  list-style: none;
+  cursor: pointer;
+}
+
+.sri-question-summary:hover {
+  background: var(--sri-hover);
+}
+
+.sri-question-summary::before {
+  content: "›";
+  position: absolute;
+  top: 8px;
+  left: 7px;
+  color: var(--sri-muted);
+  font-weight: 700;
+}
+
+.sri-question[open] > .sri-question-summary::before {
+  transform: rotate(90deg);
+}
+
+.sri-question-text {
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+
+.sri-question-body {
+  padding: 2px 6px 14px 22px;
+}
+
+.sri-answer-text {
+  max-width: 82ch;
+  overflow-wrap: anywhere;
+}
+
+.sri-answer-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-top: 8px;
+}
+
+/* The Zulip conversations a question came out of. */
+.sri-threads {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin-bottom: 10px;
+}
+
+/* How far an answer gets: a pill in the verdict's colour, as on the pages
+   of Iliad's question list. */
+.sri-verdict {
+  --v: var(--sri-solved);
+
+  padding: 1px 10px;
+  border: 1px solid transparent;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--v) 13%, transparent);
+  color: var(--v);
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+.sri-verdict[data-verdict="letter"] {
+  --v: var(--sri-letter);
+}
+
+.sri-verdict[data-verdict="partial"] {
+  --v: var(--sri-partial);
+}
+
+.sri-paper-title {
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.sri-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.sri-file {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 7px;
+  padding: 5px 12px;
+  border: 1px solid var(--sri-accent);
+  border-radius: 8px;
+  background: var(--sri-bg);
+  color: var(--sri-accent);
+}
+
+.sri-file:hover {
+  background: var(--sri-hover);
+}
+
+.sri-file > small {
+  color: var(--sri-muted);
+  font-size: 11px;
+}
+
+/* A question's statement, set apart in a box. */
+.sri-statement {
+  max-width: 82ch;
+  margin: 8px 0 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--sri-line-strong);
+  border-radius: 10px;
+}
+
+/* Writing as it was typed, line breaks and all. */
+.sri-prose {
+  white-space: pre-wrap;
+}
+
+.sri-unverified {
+  margin: -8px 0 12px;
+  color: var(--sri-muted);
+  font-size: 12px;
+}
+
+/* Counts by verdict, which also choose what is listed. */
+.sri-tally {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.sri-tally-item {
+  padding: 1px 12px;
+  border: 1px solid transparent;
+  border-radius: 99px;
+  background: var(--sri-hover);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.sri-tally-item[aria-pressed="true"] {
+  border-color: currentcolor;
+  font-weight: 650;
+}
+
+.sri-entry-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+/* A named block: a label over what it holds. A question's page is made of
+   these, so each part can be found at a glance. */
+.sri-block {
+  margin-top: 12px;
+  border: 1px solid var(--sri-line-strong);
+  border-radius: 8px;
+  background: var(--sri-bg);
+  overflow: hidden;
+}
+
+.sri-block-label {
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--sri-line);
+  background: var(--sri-rail);
+  color: var(--sri-muted);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.sri-block-body {
+  max-width: 92ch;
+  padding: 9px 12px;
+  overflow-wrap: anywhere;
+}
+
+/* Key points side by side. */
+.sri-blocks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 12px;
+}
+
+/* An answer: a card of its own, holding its blocks. */
+.sri-answer-card {
+  margin-top: 22px;
+  padding: 14px 16px 10px;
+  border: 1px solid var(--sri-line-strong);
+  border-left: 3px solid var(--sri-accent);
+  border-radius: 8px;
+  background: var(--sri-rail);
+}
+
+/* What a model wrote stands on a ground of its own tone: the whole answer,
+   marked once. Its blocks stay white, edged in that tone. The command panel
+   look uses these colours for other things and has its own mark, below. */
+:where(body:not(.sri-console)) .sri-answer-card[data-written="model"] {
+  --sri-rail: var(--sri-bg);
+  --sri-line: var(--sri-model-soft);
+  --sri-line-strong: var(--sri-model-line);
+
+  border-color: var(--sri-model-line);
+  border-left-color: var(--sri-model-edge);
+  background: var(--sri-model-tint);
+}
+
+/* Words that say a model wrote it, on an answer and in the list of them. */
+.sri-origin {
+  color: var(--sri-model-ink);
+  font-weight: 550;
+}
+
+.sri-answer-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin-bottom: 2px;
+}
+
+.sri-detail-foot {
+  margin-top: 16px;
+}
+
+/* Notes as text, their links live; a click turns them into a box to type
+   in. */
+.sri-notes-view {
+  min-height: 150px;
+  margin-top: 8px;
+  padding: 7px 9px;
+  border: 1px solid var(--sri-line);
+  border-radius: 5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  cursor: text;
+}
+
+.sri-notes-view:hover {
+  border-color: var(--sri-line-strong);
+}
+
+/* An artifact read inside the app fills the page. */
+.sri-main-reader {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 14px;
+}
+
+.sri-reader-bar {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  margin-bottom: 10px;
+}
+
+.sri-reader-bar > .sri-back {
+  margin: 0;
+}
+
+.sri-reader-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sri-reader {
+  flex: 1;
+  width: 100%;
+  min-height: 320px;
+  border: 1px solid var(--sri-line-strong);
+  border-radius: 6px;
+}
+
+.sri-main > .sri-reader-bar,
+.sri-main > .sri-reader {
+  max-width: none;
+}
+
+/* A link inside running text. */
+.sri-ref {
+  font-size: inherit;
+  text-align: left;
+  white-space: normal;
+}
+
+/* The questions that go into a bundle. */
+.sri-picks {
+  display: grid;
+  gap: 6px;
+  max-height: 220px;
+  padding: 8px 10px;
+  border: 1px solid var(--sri-line);
+  border-radius: 5px;
+  overflow: auto;
+}
+
+.sri-pick {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.sri-copy {
+  justify-self: start;
+}
+
+/* ------------------------------------------------------------ dialogs */
+
+.sri-dialog {
+  width: min(520px, calc(100vw - 40px));
+  padding: 0;
+  border: 1px solid var(--sri-line-strong);
+  border-radius: 8px;
+  background: var(--sri-bg);
+  color: var(--sri-text);
+  box-shadow: 0 16px 48px hsl(210deg 20% 10% / 25%);
+}
+
+.sri-dialog::backdrop {
+  background: hsl(210deg 20% 10% / 35%);
+}
+
+.sri-dialog-form {
+  display: grid;
+  gap: 12px;
+  padding: 18px 20px 16px;
+}
+
+.sri-dialog-title {
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.sri-dialog-note {
+  color: var(--sri-muted);
+  font-size: 12px;
+}
+
+.sri-fieldset {
+  display: grid;
+  gap: 8px;
+  padding-top: 10px;
+  border: 0;
+  border-top: 1px solid var(--sri-line);
+}
+
+.sri-legend {
+  float: left;
+  width: 100%;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.sri-field {
+  display: grid;
+  gap: 4px;
+  color: var(--sri-muted);
+  font-size: 12px;
+}
+
+.sri-field-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.sri-field > .sri-input,
+.sri-field > .sri-select,
+.sri-field > .sri-textarea {
+  color: var(--sri-text);
+  font-size: 13px;
+}
+
+.sri-dialog-error {
+  color: var(--sri-danger);
+  font-size: 12px;
+}
+
+.sri-dialog-error:empty {
+  display: none;
+}
+
+.sri-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+/* ------------------------------------------------------ narrow windows */
+
+@media (width <= 900px) {
+  .sri {
+    grid-template-columns: 168px minmax(0, 1fr);
+  }
+
+  .sri-deck,
+  .sri-columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .sri-tags,
+  .app-sprint-track {
+    display: none;
+  }
+}
+
+@media (width <= 640px) {
+  .sri {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .sri-rail {
+    flex-flow: row wrap;
+    align-items: center;
+    gap: 4px 8px;
+    padding: 6px 10px;
+    border-right: 0;
+    border-bottom: 1px solid var(--sri-line);
+  }
+
+  .sri-nav {
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  .sri-rail-head,
+  .sri-rail-fill,
+  .sri-local,
+  .sri-kbd,
+  .app-sprint-text {
+    display: none;
+  }
+
+  .sri-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sri-top,
+  .sri-main {
+    padding-inline: 14px;
+  }
+}
+
+/* --------------------------------------------------------- dark scheme */
+
+@media (prefers-color-scheme: dark) {
+  .sri {
+    --sri-bg: hsl(210deg 10% 11%);
+    --sri-rail: hsl(210deg 10% 14%);
+    --sri-text: hsl(210deg 14% 90%);
+    --sri-muted: hsl(210deg 8% 63%);
+    --sri-line: hsl(210deg 8% 21%);
+    --sri-line-strong: hsl(210deg 8% 32%);
+    --sri-hover: hsl(210deg 10% 17%);
+    --sri-accent: hsl(217deg 85% 68%);
+    --sri-accent-text: hsl(210deg 10% 11%);
+    --sri-danger: hsl(4deg 75% 72%);
+    --sri-solved: hsl(151deg 48% 62%);
+    --sri-letter: hsl(214deg 70% 74%);
+    --sri-partial: hsl(40deg 80% 62%);
+    --sri-model-tint: hsl(26deg 40% 13%);
+    --sri-model-line: hsl(26deg 32% 31%);
+    --sri-model-soft: hsl(26deg 26% 22%);
+    --sri-model-edge: hsl(26deg 82% 58%);
+    --sri-model-ink: hsl(27deg 88% 72%);
+
+    color-scheme: dark;
+  }
+}
+
+/* -------------------------------------------------------- console look
+   A starship command panel: black ground, flat blocks of colour with one
+   rounded end, condensed capitals. The rail becomes a column of blocks that
+   sweeps round into the bar holding the command line. Structure, text and
+   behaviour are exactly those of the plain look. */
+
+.sri-console .sri {
+  --sri-bg: hsl(0deg 0% 0%);
+  --sri-rail: hsl(0deg 0% 0%);
+  --sri-text: hsl(28deg 90% 80%);
+  --sri-muted: hsl(256deg 48% 78%);
+  --sri-line: hsl(0deg 0% 20%);
+  --sri-line-strong: hsl(256deg 30% 46%);
+  --sri-hover: hsl(0deg 0% 11%);
+  --sri-accent: hsl(32deg 92% 58%);
+  --sri-accent-text: hsl(0deg 0% 0%);
+  --sri-danger: hsl(3deg 66% 66%);
+  --sri-solved: hsl(151deg 48% 62%);
+  --sri-letter: hsl(214deg 70% 74%);
+  --sri-partial: hsl(40deg 80% 62%);
+  --sri-model-ink: hsl(32deg 92% 58%);
+  --sri-radius: 999px;
+  --k-ink: hsl(0deg 0% 0%);
+  --k-amber: hsl(32deg 92% 58%);
+  --k-peach: hsl(24deg 88% 76%);
+  --k-lilac: hsl(256deg 48% 76%);
+  --k-blue: hsl(218deg 78% 74%);
+  --k-rose: hsl(3deg 62% 64%);
+  --k-gap: 5px;
+
+  grid-template-columns: 190px minmax(0, 1fr);
+  padding: 10px 0 10px 10px;
+  color-scheme: dark;
+  font-family:
+    "Avenir Next Condensed", HelveticaNeue-CondensedBold, "Roboto Condensed",
+    "Arial Narrow", sans-serif;
+  font-size: 15px;
+  font-stretch: condensed;
+  letter-spacing: 0.02em;
+}
+
+.sri-console .sri-rail {
+  gap: var(--k-gap);
+  padding: 0;
+  border-right: 0;
+  color: var(--k-ink);
+  overflow: hidden;
+}
+
+/* The top of the sweep: its outer corner is round, and it carries on to the
+   right as the first stretch of the bar (see .sri-top::before). */
+.sri-console .sri-rail-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  height: 96px;
+  padding: 8px 12px;
+  border-radius: 48px 0 0;
+  background: var(--k-amber);
+}
+
+.sri-console .sri-rail-name {
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.sri-console .sri-nav {
+  gap: var(--k-gap);
+}
+
+.sri-console .sri-nav-item {
+  align-items: flex-end;
+  height: 46px;
+  padding: 5px 12px;
+  border-radius: 0;
+  background: var(--k-peach);
+  color: var(--k-ink);
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.sri-console .sri-nav-item:nth-child(even) {
+  background: var(--k-lilac);
+}
+
+.sri-console .sri-nav-item:hover {
+  filter: brightness(1.12);
+}
+
+/* The panel in view: its block is cut short, leaving a gap in the column. */
+.sri-console .sri-nav-item[aria-current="page"] {
+  margin-right: 14px;
+  border-radius: 0 23px 23px 0;
+  font-weight: 700;
+  filter: brightness(1.18);
+}
+
+.sri-console .sri-nav-count {
+  order: -1;
+  align-self: flex-start;
+  color: var(--k-ink);
+  font-size: 12px;
+  opacity: 0.7;
+}
+
+.sri-console .sri-rail-fill {
+  min-height: 24px;
+  background: hsl(256deg 26% 42%);
+}
+
+.sri-console .sri-skin {
+  padding: 9px 12px;
+  background: var(--k-lilac);
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.sri-console .sri-skin-box {
+  accent-color: var(--k-ink);
+}
+
+.sri-console .sri-local {
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  min-height: 50px;
+  padding: 8px 12px;
+  border-radius: 0 0 0 40px;
+  background: var(--k-amber);
+  color: var(--k-ink);
+  font-size: 11px;
+  font-weight: 600;
+  text-align: right;
+  text-transform: uppercase;
+}
+
+/* The inner corner of the sweep. */
+.sri-console .sri-body::before {
+  content: "";
+  position: absolute;
+  top: 34px;
+  left: 0;
+  width: 30px;
+  height: 30px;
+  background: radial-gradient(
+    circle at 100% 100%,
+    transparent 29.5px,
+    var(--k-amber) 30px
+  );
+}
+
+/* The bar: a stretch of amber joined to the rail, the command line, a cap. */
+.sri-console .sri-top {
+  display: flex;
+  gap: var(--k-gap);
+  height: 34px;
+  padding: 0 14px 0 0;
+  border-bottom: 0;
+}
+
+.sri-console .sri-top::before {
+  content: "";
+  flex: 0 0 110px;
+  background: var(--k-amber);
+}
+
+.sri-console .sri-top::after {
+  content: "";
+  flex: 0 0 64px;
+  border-radius: 0 17px 17px 0;
+  background: var(--k-lilac);
+}
+
+.sri-console .sri-command {
+  flex: 1;
+  max-width: none;
+}
+
+.sri-console .sri-command-field {
+  height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 0;
+  background: var(--k-peach);
+  color: var(--k-ink);
+}
+
+.sri-console .sri-command-field:focus-within {
+  background: hsl(30deg 100% 88%);
+  box-shadow: none;
+}
+
+.sri-console .sri-prompt {
+  color: var(--k-ink);
+}
+
+.sri-console .sri-command-input {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.sri-console .sri-command-input::placeholder {
+  color: var(--k-ink);
+  opacity: 0.55;
+}
+
+.sri-console .sri-kbd {
+  border-color: var(--k-ink);
+  color: var(--k-ink);
+  font-weight: 600;
+}
+
+.sri-console .sri-results {
+  padding: 6px;
+  border: 2px solid var(--k-amber);
+  border-radius: 18px;
+  box-shadow: none;
+}
+
+.sri-console .sri-result {
+  padding: 5px 12px;
+  border-radius: 999px;
+}
+
+.sri-console .sri-result-detail {
+  text-transform: uppercase;
+}
+
+.sri-console .sri-main {
+  padding: 26px 28px 30px 40px;
+}
+
+.sri-console .sri-status {
+  padding: 8px 28px 0 40px;
+  border-top: 0;
+  text-transform: uppercase;
+}
+
+/* The page's name is set large at the right, as a panel's is. */
+.sri-console .sri-head {
+  flex-direction: row-reverse;
+  align-items: center;
+}
+
+.sri-console .sri-head-text {
+  text-align: right;
+}
+
+.sri-console .sri-title {
+  color: var(--k-amber);
+  font-size: 27px;
+  font-weight: 500;
+  line-height: 1.05;
+  letter-spacing: 0.04em;
+  text-align: right;
+  text-transform: uppercase;
+}
+
+.sri-console .sri-lede {
+  margin-left: auto;
+}
+
+.sri-console .sri-back {
+  text-transform: uppercase;
+}
+
+.sri-console .sri-button {
+  height: 30px;
+  padding: 0 18px;
+  border: 0;
+  background: var(--k-lilac);
+  color: var(--k-ink);
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.sri-console .sri-button:hover {
+  background: var(--k-lilac);
+  filter: brightness(1.14);
+}
+
+.sri-console .sri-primary {
+  background: var(--k-amber);
+}
+
+.sri-console .sri-primary:hover {
+  background: var(--k-amber);
+}
+
+.sri-console .sri-link {
+  color: var(--k-blue);
+  font-size: 13px;
+  text-transform: uppercase;
+}
+
+.sri-console .sri-danger {
+  color: var(--k-rose);
+}
+
+.sri-console .sri-button.sri-danger {
+  background: var(--k-rose);
+  color: var(--k-ink);
+}
+
+.sri-console .sri-input,
+.sri-console .sri-select,
+.sri-console .sri-textarea {
+  border: 2px solid var(--sri-line-strong);
+  color: var(--sri-text);
+}
+
+.sri-console .sri-input,
+.sri-console .sri-select {
+  height: 30px;
+  padding: 0 14px;
+}
+
+.sri-console .sri-textarea {
+  padding: 8px 14px;
+  border-radius: 16px;
+}
+
+.sri-console .sri-input:focus-visible,
+.sri-console .sri-select:focus-visible,
+.sri-console .sri-textarea:focus-visible {
+  border-color: var(--k-amber);
+  outline: 0;
+}
+
+.sri-console .sri-deck {
+  gap: var(--k-gap);
+}
+
+/* Each panel is a block with a rounded left end, as on the rail. */
+.sri-console .sri-tile {
+  padding: 12px 16px 14px 26px;
+  border: 0;
+  border-radius: 34px 0 0 34px;
+  background: var(--k-peach);
+  color: var(--k-ink);
+}
+
+.sri-console .sri-tile:nth-child(even) {
+  background: var(--k-lilac);
+}
+
+.sri-console .sri-tile:last-child {
+  border-radius: 34px 17px 17px 34px;
+}
+
+.sri-console .sri-tile:hover {
+  filter: brightness(1.12);
+}
+
+.sri-console .sri-tile-label {
+  font-size: 16px;
+  text-transform: uppercase;
+}
+
+.sri-console .sri-tile-count {
+  font-size: 42px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0;
+}
+
+.sri-console .sri-tile-note {
+  color: var(--k-ink);
+  font-size: 13px;
+  opacity: 0.75;
+}
+
+/* A section opens with one bar: its name at the left, what goes with it
+   (a count, a link) at the right, all on the same block. */
+.sri-console .sri-section-head {
+  align-items: center;
+  padding: 3px 14px 3px 18px;
+  border-bottom: 0;
+  border-radius: 13px 0 0 13px;
+  background: var(--k-lilac);
+  color: var(--k-ink);
+}
+
+.sri-console .sri-heading {
+  font-size: 14px;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.sri-console .sri-count,
+.sri-console .sri-section-head > .sri-link {
+  color: var(--k-ink);
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.sri-console .sri-kind {
+  width: 70px;
+  text-transform: uppercase;
+}
+
+.sri-console .sri-row-title {
+  font-weight: 600;
+}
+
+.sri-console .sri-row-meta {
+  font-size: 13px;
+}
+
+.sri-console .sri-row-go {
+  text-transform: uppercase;
+}
+
+.sri-console .sri-tag {
+  border-radius: 999px;
+  text-transform: uppercase;
+}
+
+.sri-console .sri-drop {
+  border: 2px dashed var(--sri-line-strong);
+  border-radius: 18px;
+  text-transform: uppercase;
+}
+
+.sri-console .sri-drop-overlay {
+  border-radius: 34px;
+  color: var(--k-amber);
+  text-transform: uppercase;
+}
+
+.sri-console .sri-timeline-track {
+  background: var(--sri-line);
+}
+
+.sri-console .sri-timeline-mark {
+  width: 6px;
+  margin-left: -3px;
+  border-radius: 3px;
+  background: var(--k-lilac);
+}
+
+.sri-console .sri-segments {
+  gap: var(--k-gap);
+  border: 0;
+  border-radius: 0;
+}
+
+.sri-console .sri-segment {
+  padding: 4px 14px;
+  border-right: 0;
+  background: hsl(256deg 26% 42%);
+  color: var(--k-ink);
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.sri-console .sri-segment:first-child {
+  border-radius: 14px 0 0 14px;
+}
+
+.sri-console .sri-segment:last-child {
+  border-radius: 0 14px 14px 0;
+}
+
+.sri-console .sri-segment[aria-pressed="true"] {
+  background: var(--k-amber);
+  color: var(--k-ink);
+}
+
+.sri-console .sri-question-text {
+  font-weight: 600;
+}
+
+.sri-console .sri-file {
+  border: 0;
+  border-radius: 999px;
+  background: var(--k-amber);
+  color: var(--k-ink);
+  text-transform: uppercase;
+}
+
+.sri-console .sri-file > small {
+  color: var(--k-ink);
+}
+
+.sri-console .sri-statement,
+.sri-console .sri-block,
+.sri-console .sri-notes-view {
+  border-width: 2px;
+  border-radius: 16px;
+}
+
+/* The same bar as a section's, a size down. */
+.sri-console .sri-block-label {
+  border-bottom: 0;
+  background: var(--k-lilac);
+  color: var(--k-ink);
+  text-transform: uppercase;
+}
+
+.sri-console .sri-answer-card {
+  border: 2px solid var(--sri-line-strong);
+  border-radius: 22px;
+  background: transparent;
+}
+
+/* Here colour already means other things, so a model's answer is told by
+   the line around it. */
+.sri-console .sri-answer-card[data-written="model"] {
+  border-style: dashed;
+}
+
+.sri-console .sri-picks {
+  border-radius: 12px;
+}
+
+.sri-console .sri-dialog {
+  border: 2px solid var(--k-lilac);
+  border-radius: 26px;
+  box-shadow: none;
+}
+
+.sri-console .sri-dialog::backdrop {
+  background: hsl(0deg 0% 0% / 70%);
+}
+
+.sri-console .sri-dialog-form {
+  padding: 22px 24px 20px;
+}
+
+.sri-console .sri-dialog-title {
+  color: var(--k-amber);
+  font-size: 22px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.sri-console .sri-legend,
+.sri-console .sri-field {
+  font-size: 13px;
+  text-transform: uppercase;
+}
+
+.sri-console .sri-field > .sri-input,
+.sri-console .sri-field > .sri-select,
+.sri-console .sri-field > .sri-textarea {
+  font-size: 15px;
+}
+
+/* The top bar joins in while SRI is the page on screen. */
+.sri-console.sri-active .app-bar {
+  --bar-text: hsl(24deg 88% 76%);
+  --bar-strong: hsl(0deg 0% 0%);
+  --bar-fill: hsl(32deg 92% 58%);
+  --bar-notice: hsl(0deg 0% 0%);
+
+  background: hsl(0deg 0% 0%);
+  font-family:
+    "Avenir Next Condensed", HelveticaNeue-CondensedBold, "Roboto Condensed",
+    "Arial Narrow", sans-serif;
+  font-size: 14px;
+  font-stretch: condensed;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.sri-console.sri-active .app-tabs {
+  gap: 5px;
+}
+
+.sri-console.sri-active .app-tab {
+  padding: 5px 16px;
+  border-radius: 0;
+  background: hsl(256deg 26% 42%);
+  color: hsl(0deg 0% 0%);
+}
+
+.sri-console.sri-active .app-tab:first-child {
+  border-radius: 13px 0 0 13px;
+}
+
+.sri-console.sri-active .app-tab:last-child {
+  border-radius: 0 13px 13px 0;
+}
+
+.sri-console.sri-active .app-tab[aria-pressed="true"] {
+  background: hsl(32deg 92% 58%);
+}
+
+.sri-console.sri-active .app-notice {
+  background: hsl(3deg 62% 64%);
+}
+
+.sri-console.sri-active .app-sprint:hover {
+  color: hsl(30deg 100% 88%);
+}
+
+.sri-console.sri-active .app-sprint-track {
+  background: hsl(0deg 0% 22%);
+}
+
+@media (width <= 640px) {
+  .sri-console .sri {
+    padding: 0;
+  }
+
+  .sri-console .sri-top::before,
+  .sri-console .sri-top::after,
+  .sri-console .sri-body::before {
+    display: none;
+  }
+}
+
+/* ------------------------------------------------------------ meetings */
+
+/* Research or private, beside a meeting's name; self-made or context,
+   beside an artifact's. */
+.sri-paper-kind,
+.sri-meeting-kind {
+  padding: 0 8px;
+  border: 1px solid var(--sri-line-strong);
+  border-radius: 99px;
+  color: var(--sri-muted);
+  font-size: 11px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.sri-paper-kind[data-kind="own"],
+.sri-meeting-kind[data-kind="research"] {
+  border-color: var(--sri-accent);
+  color: var(--sri-accent);
+}
+
+/* Above the fields of a question made from a Zulip message: whose words
+   they are. */
+.sri-draft-note {
+  color: var(--sri-muted);
+  font-size: 12px;
+}
+
+/* The switch, what it means, and where the suggestion came from. */
+.sri-meeting-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+}
+
+/* A block's label with something to do at its other end. */
+.sri-block-bar {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* A meeting's notes are typed into where they are read. Each line is a
+   piece of its own, and the whitespace in it is part of the text. */
+.sri-summary-view {
+  display: block;
+  margin: -4px -6px;
+  padding: 4px 6px;
+  border-radius: 4px;
+  line-height: 1.5;
+  outline: 0;
+  cursor: text;
+}
+
+.sri-summary-view:hover {
+  background: var(--sri-hover);
+}
+
+/* The caret says where one is typing; a quiet line is frame enough. */
+.sri-summary-view:focus-visible {
+  outline: 1px solid var(--sri-line-strong);
+  outline-offset: 0;
+  background: var(--sri-bg);
+}
+
+.sri-md-line,
+.sri-md-heading {
+  display: block;
+  min-height: 1.5em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.sri-md-heading {
+  font-weight: 650;
+}
+
+/* A table in the notes: rows and cells, each cell typed into like a line. */
+.sri-md-table {
+  display: table;
+  margin: 2px 0;
+  border-collapse: collapse;
+}
+
+.sri-md-row {
+  display: table-row;
+}
+
+/* A cell has room for a name or a day on one line, however long its
+   neighbour is. */
+.sri-md-cell {
+  display: table-cell;
+  min-width: 7em;
+  padding: 3px 10px;
+  border: 1px solid var(--sri-line-strong);
+  vertical-align: top;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+.sri-md-head > .sri-md-cell {
+  background: var(--sri-rail);
+  font-weight: 650;
+}
+
+.sri-md-heading:first-child {
+  font-size: 15px;
+}
+
+.sri-censored > summary {
+  color: var(--sri-accent);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.sri-censored > ul {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sri-censored-quote {
+  overflow-wrap: anywhere;
+}
+
+/* A passage kept after all is still listed, struck through. */
+.sri-censored li[data-removed="false"] > .sri-censored-quote {
+  color: var(--sri-muted);
+  text-decoration: line-through;
+}
+
+/* What was said, a turn to a line: who, when, and their words. The words
+   keep their whitespace, so that a selection is exactly what was said. */
+.sri-transcript {
+  display: grid;
+  gap: 8px;
+  line-height: 1.5;
+}
+
+.sri-turn {
+  display: block;
+}
+
+.sri-turn-who {
+  font-weight: 650;
+}
+
+.sri-turn-at,
+.sri-turn-note {
+  color: var(--sri-muted);
+  font-size: 12px;
+}
+
+.sri-turn-said {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Where a censored passage was. */
+.sri-removed {
+  padding: 0 6px;
+  border: 1px dashed var(--sri-line-strong);
+  border-radius: 3px;
+  color: var(--sri-muted);
+  font-size: 12px;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.sri-transcript-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px 14px;
+}
+
+.sri-censor-selection:disabled {
+  color: var(--sri-muted);
+  cursor: default;
+  text-decoration: none;
+}
+
+/* A name, and the button that approves under it. */
+.sri-approve {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.sri-approve-name {
+  flex: 0 1 240px;
+}
