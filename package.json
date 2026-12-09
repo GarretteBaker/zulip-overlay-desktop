@@ -4,8 +4,8 @@
   "private": true,
   "description": "Iliad Overlay: an unofficial Zulip desktop client with votes, replies, threads and inline reactions",
   "license": "Apache-2.0",
-  "repository": "github:GarretteBaker/zulip-overlay-desktop",
-  "bugs": "https://github.com/GarretteBaker/zulip-overlay-desktop/issues",
+  "repository": "github:iliad-team/zulip-overlay-desktop",
+  "bugs": "https://github.com/iliad-team/zulip-overlay-desktop/issues",
   "author": "Iliad",
   "type": "module",
   "main": "./out/main/index.js",
@@ -144,7 +144,7 @@
     },
     "publish": {
       "provider": "generic",
-      "url": "https://github.com/GarretteBaker/zulip-overlay-desktop/releases/latest/download"
+      "url": "https://github.com/iliad-team/zulip-overlay-desktop/releases/latest/download"
     }
   },
   "prettier": {

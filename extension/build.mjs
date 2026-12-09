@@ -89,7 +89,7 @@ function build(
                 ? {}
                 : {
                     update_url:
-                      "https://github.com/GarretteBaker/zulip-overlay-desktop/releases/latest/download/firefox-updates.json",
+                      "https://github.com/iliad-team/zulip-overlay-desktop/releases/latest/download/firefox-updates.json",
                   }),
               strict_min_version: "142.0",
               // What leaves the browser for the overlay service: the token
