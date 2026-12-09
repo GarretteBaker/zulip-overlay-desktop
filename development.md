@@ -100,3 +100,5 @@ To generate all three types of files, you will need all three operating
 systems.
 
 The output distributable packages appear in the `dist/` directory.
+
+Pull requests to `overlay` are checked by the Overlay checks workflow (`.github/workflows/overlay-checks.yml`).
