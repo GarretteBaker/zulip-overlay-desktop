@@ -11,6 +11,8 @@
 //   summary.draft.md        notes written from that censored transcript
 //   summary.edited.md       the person's edit of those notes
 //   summary.private.md      notes of a meeting that stays private
+//   summary.longer.md       the notes as they were before being shortened
+//   brief.json              the notes in brief, and of which notes
 //   research.json           the person's word on whether it is research
 //   flags.json, transcript.redacted.md, summary.md
 //                           the same three once a person has decided
@@ -26,20 +28,26 @@ import path from "node:path";
 
 import {z} from "zod";
 
-import type {
-  SriMeeting,
-  SriMeetingNotes,
-  SriMeetingTranscript,
-  SriMeetings,
+import {
+  type SriBrief,
+  type SriMeeting,
+  type SriMeetingNotes,
+  type SriMeetingTranscript,
+  type SriMeetings,
+  sriBriefSchema,
 } from "../common/sri.ts";
 
 import type {Google} from "./sri-meetings-google.ts";
 import {
   type Model,
+  briefOf,
+  briefWay,
   censoredDraft,
   inTurn,
   privateNotes,
   researchProposal,
+  shorterNotes,
+  tidyBrief,
 } from "./sri-meetings-prepare.ts";
 import {
   type Flag,
@@ -182,6 +190,9 @@ export type MeetingsOptions = {
   changed?: () => void; // Something changed without the window asking
   ready?: (meeting: SriMeeting) => void; // A new meeting is ready to review
   now?: () => number;
+  // Whether the notes of meetings are written in brief in the background;
+  // they are unless this is false.
+  briefs?: boolean;
 };
 
 export class Meetings {
@@ -194,6 +205,14 @@ export class Meetings {
   private working: Promise<void> | undefined;
   private problem = ""; // Why the last look at Google failed, if it did
   private name: string | undefined; // The name approvals are made under
+  // Briefs: the meetings whose brief the window asked for, the one being
+  // written, the notes (by their hash) of which the model gave none, and
+  // when a meeting's notes were last changed here.
+  private readonly briefWanted = new Set<string>();
+  private readonly briefAnew = new Set<string>(); // Asked for by a person
+  private briefing: string | undefined;
+  private readonly briefFailed = new Map<string, string>();
+  private readonly edited = new Map<string, number>();
 
   constructor(options: MeetingsOptions) {
     this.options = options;
@@ -553,6 +572,28 @@ export class Meetings {
     return snapshot;
   }
 
+  // Writes notes in place of those of `snapshot`, in the file its kind of
+  // version keeps them in, and gives them as they then are.
+  private saveNotesNow(snapshot: Snapshot, summary: string): SriMeetingNotes {
+    if (snapshot.source === "proposed" && !this.prepared(snapshot.folder)) {
+      throw new MeetingError(
+        "The prepared files changed or are incomplete, so the notes were not saved.",
+      );
+    }
+
+    this.write(
+      snapshot.folder,
+      {
+        private: "summary.private.md",
+        proposed: "summary.edited.md",
+        decided: "summary.md",
+      }[snapshot.source],
+      `${summary.trimEnd()}\n`,
+    );
+    this.edited.set(snapshot.id, this.now());
+    return this.notes(snapshot.id);
+  }
+
   // The artifact this meeting was added to SRI as, if it is still there.
   private artifact(folder: string): {id: string; payload: string} | undefined {
     const record = this.json(folder, "artifact-publication.json");
@@ -643,7 +684,148 @@ export class Meetings {
       driveUrl: snapshot.driveUrl,
       sriUrl: snapshot.sriUrl,
       artifactId: this.artifact(snapshot.folder)?.id ?? null,
+      longer: this.has(snapshot.folder, "summary.longer.md"),
+      ...this.briefOf(snapshot),
     };
+  }
+
+  // The brief kept for a meeting, whether it is of the notes as they now
+  // are, and whether one is being written or about to be.
+  private briefOf(
+    snapshot: Snapshot,
+  ): Pick<
+    SriMeetingNotes,
+    "brief" | "briefStale" | "briefing" | "briefEdited"
+  > {
+    const record = this.json(snapshot.folder, "brief.json");
+    const brief = sriBriefSchema.safeParse(record.brief).data ?? null;
+    return {
+      brief,
+      briefEdited: brief !== null && record.edited === true,
+      briefStale:
+        brief !== null && record.summary_sha256 !== snapshot.hashes.summary,
+      briefing:
+        this.briefing === snapshot.id ||
+        this.briefWanted.has(snapshot.id) ||
+        (this.options.briefs !== false &&
+          !closed.has(text(snapshot.entry.status)) &&
+          this.needsBrief(snapshot, false)),
+    };
+  }
+
+  // Whether the model should write this meeting's brief: it has notes and
+  // no brief of them, or one written in an earlier way (see briefWay). A
+  // brief of earlier notes is written anew by itself
+  // only once the notes have been left alone for ten minutes, so that
+  // notes being typed into are not written in brief over and over; when
+  // asked for, at once.
+  private needsBrief(snapshot: Snapshot, asked: boolean): boolean {
+    if (
+      snapshot.summary === "" ||
+      this.briefFailed.get(snapshot.id) === snapshot.hashes.summary
+    ) {
+      return false;
+    }
+
+    // A brief a person changed is theirs: only they have it written anew.
+    if (this.briefAnew.has(snapshot.id)) {
+      return true;
+    }
+
+    const record = this.json(snapshot.folder, "brief.json");
+    const ours = record.way === briefWay;
+
+    if (
+      (record.edited === true &&
+        sriBriefSchema.safeParse(record.brief).success) ||
+      (ours && record.summary_sha256 === snapshot.hashes.summary)
+    ) {
+      return false;
+    }
+
+    return (
+      asked ||
+      !ours ||
+      !sriBriefSchema.safeParse(record.brief).success ||
+      this.now() - (this.edited.get(snapshot.id) ?? 0) > 10 * 60 * 1000
+    );
+  }
+
+  // The meeting whose brief is to be written next: one the window asked
+  // for, then those still to be dealt with, the latest first.
+  private nextToBrief(): string | undefined {
+    const needs = (id: string, asked: boolean): boolean => {
+      try {
+        return this.needsBrief(this.snapshot(id), asked);
+      } catch {
+        return false;
+      }
+    };
+
+    for (const id of this.briefWanted) {
+      if (needs(id, true)) {
+        return id;
+      }
+
+      this.briefWanted.delete(id);
+    }
+
+    if (this.options.briefs === false) {
+      return undefined;
+    }
+
+    return Object.entries(this.state())
+      .map(([id, entry]) => ({
+        id,
+        entry: entrySchema.safeParse(entry).data ?? {},
+      }))
+      .filter(({entry}) => !closed.has(text(entry.status)))
+      .toSorted((one, other) =>
+        text(other.entry.start).localeCompare(text(one.entry.start)),
+      )
+      .find(({id}) => needs(id, false))?.id;
+  }
+
+  // Has the model write a meeting's notes in brief, from the notes alone.
+  // The brief is kept with the hash of the notes it is of. Notes the model
+  // gives no brief of are not tried again until they change.
+  private async writeBrief(id: string): Promise<void> {
+    this.briefWanted.delete(id);
+    let snapshot: Snapshot;
+    try {
+      snapshot = this.snapshot(id);
+    } catch {
+      return;
+    }
+
+    const anew = this.briefAnew.delete(id);
+    this.briefing = id;
+    try {
+      const brief = await briefOf(snapshot.summary, this.options.model);
+      await this.exclusive(() => {
+        // Changed by a person while the model was writing: theirs stays.
+        if (!anew && this.json(snapshot.folder, "brief.json").edited === true) {
+          return;
+        }
+
+        this.write(
+          snapshot.folder,
+          "brief.json",
+          pretty({
+            summary_sha256: snapshot.hashes.summary,
+            written_at: new Date(this.now()).toISOString(),
+            way: briefWay,
+            brief,
+          }),
+        );
+      });
+    } catch {
+      this.briefFailed.set(id, snapshot.hashes.summary);
+    } finally {
+      this.briefing = undefined;
+    }
+
+    this.options.changed?.();
   }
 
   // The text that may leave: read from the files themselves and checked
@@ -810,14 +992,21 @@ export class Meetings {
       )[0]?.id;
   }
 
+  // What the model has to do, one thing after another: meetings to
+  // prepare first, then notes to write in brief.
   private async drain(): Promise<void> {
     const id = this.nextToPrepare();
-    if (id === undefined) {
+    if (id !== undefined) {
+      await this.prepare(id);
+      await this.drain();
       return;
     }
 
-    await this.prepare(id);
-    await this.drain();
+    const brief = this.nextToBrief();
+    if (brief !== undefined) {
+      await this.writeBrief(brief);
+      await this.drain();
+    }
   }
 
   // Has the model prepare what this meeting still lacks for the kind of
@@ -1078,6 +1267,24 @@ export class Meetings {
     return this.shown(this.snapshot(id));
   }
 
+  // The notes for the window that opened the meeting: a brief that is
+  // wanting is written next. With `again`, one the model gave none of
+  // before is tried once more.
+  notesWithBrief(id: string, again = false): SriMeetingNotes {
+    const snapshot = this.snapshot(id);
+    if (again) {
+      this.briefFailed.delete(id);
+      this.briefAnew.add(id);
+    }
+
+    if (this.needsBrief(snapshot, true)) {
+      this.briefWanted.add(id);
+      void this.prepareWaiting();
+    }
+
+    return this.shown(snapshot);
+  }
+
   // The transcript as said, and for a research meeting as it is shared.
   transcript(id: string): SriMeetingTranscript {
     const snapshot = this.snapshot(id);
@@ -1115,22 +1322,76 @@ export class Meetings {
         throw new MeetingError("Enter the notes.");
       }
 
-      if (snapshot.source === "proposed" && !this.prepared(snapshot.folder)) {
-        throw new MeetingError(
-          "The prepared files changed or are incomplete, so the notes were not saved.",
-        );
+      return this.saveNotesNow(snapshot, summary);
+    });
+  }
+
+  // Keeps the brief as a person changed it on the page. It stays the brief
+  // of the notes it was written of, and is theirs from then on: it is not
+  // written anew unless they ask.
+  async saveBrief(id: string, brief: SriBrief): Promise<SriMeetingNotes> {
+    return this.exclusive(() => {
+      const snapshot = this.snapshot(id);
+      const record = this.json(snapshot.folder, "brief.json");
+      if (!sriBriefSchema.safeParse(record.brief).success) {
+        throw new MeetingError("This meeting has no brief to change yet.");
       }
 
       this.write(
         snapshot.folder,
-        {
-          private: "summary.private.md",
-          proposed: "summary.edited.md",
-          decided: "summary.md",
-        }[snapshot.source],
-        `${summary.trimEnd()}\n`,
+        "brief.json",
+        pretty({
+          ...record,
+          brief: tidyBrief(brief),
+          edited: true,
+          edited_at: new Date(this.now()).toISOString(),
+        }),
       );
-      return this.notes(id);
+      return this.shown(snapshot);
+    });
+  }
+
+  // Has the model write the notes shown under `digest` again, shorter. That
+  // is an edit like any other: a new version, which no approval covers.
+  // The notes as they were are kept beside it, to be put back with
+  // `longer`. The model is given the notes only, never the transcript.
+  async shorten(id: string, digest: string): Promise<SriMeetingNotes> {
+    const {summary} = await this.exclusive(() => {
+      const snapshot = this.current(id, digest);
+      if (snapshot.summary === "") {
+        throw new MeetingError("This meeting has no notes to shorten yet.");
+      }
+
+      return snapshot;
+    });
+    // The model takes a while; nothing else waits for it.
+    const shorter = await shorterNotes(summary, this.options.model);
+    return this.exclusive(async () => {
+      const snapshot = this.current(id, digest);
+      // The first long version is the one to go back to.
+      if (!this.has(snapshot.folder, "summary.longer.md")) {
+        this.write(snapshot.folder, "summary.longer.md", summary);
+      }
+
+      return this.saveNotesNow(snapshot, shorter);
+    });
+  }
+
+  // Puts back the notes as they were before they were shortened.
+  async longer(id: string, digest: string): Promise<SriMeetingNotes> {
+    return this.exclusive(() => {
+      const snapshot = this.current(id, digest);
+      const before = this.read(snapshot.folder, "summary.longer.md");
+      if (before === "") {
+        throw new MeetingError("No longer notes are kept for this meeting.");
+      }
+
+      const notes = this.saveNotesNow(snapshot, before);
+      fs.rmSync(
+        this.confined(path.join(snapshot.folder, "summary.longer.md")),
+        {force: true},
+      );
+      return {...notes, longer: false};
     });
   }
 

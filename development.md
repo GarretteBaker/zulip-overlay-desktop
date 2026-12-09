@@ -82,18 +82,26 @@ and sends nothing to the overlay service. Its code is in
 looks like), `app/renderer/css/sri.css`, and `app/main/sri-store.ts` (where
 it is kept).
 
-- **Command** is the start page: a command line (Cmd/Ctrl+K), a button for
-  each panel, the sprint's timeline, and what was touched last. The command
-  line searches everything and runs commands; typing words nothing matches
-  offers to ask them as a question or to start a project with that name.
-- **Questions** are what the research is built around: a short title, a
-  statement, who asked, and links to the Zulip threads the question came out
-  of. In the list a question opens only as far as its statement; **Details**
-  leads to its own page, where the statement, the threads and each answer are
-  set out in labelled blocks. A question is open until it goes out in a
-  bundle, to Anthropic or to our swarm, and sent until an answer is posted.
-  **Bundle open questions** copies the chosen questions as text and marks
-  them sent; SRI itself sends nothing.
+- **Overview** is the start page, kept to three short lists: what waits
+  for the person (meetings to look at, artifacts not yet marked, questions
+  not sent, next steps open; a kind with nothing waiting is left out), what
+  is coming up, and what was touched last. It repeats no panel: the column
+  beside it already says how much each holds. Above every page is a command
+  line (Cmd/Ctrl+K) that searches everything and runs commands; typing words
+  nothing matches offers to ask them as a question or to start a project
+  with that name.
+- **Questions & answers** is one panel, because a question and its answers
+  are read together. A question is what the research is built around: a
+  short title, a statement, who asked, and links to the Zulip threads it
+  came out of. The list holds every question, newest first, and can be
+  narrowed to the open, the sent or the answered; each says where it stands
+  and, once answered, by whom and with what verdict. In the list a question
+  opens only as far as its statement; **Details** leads to its own page,
+  where the statement, the threads and each answer are set out in labelled
+  blocks. A question is open until it goes out in a bundle, to Anthropic or
+  to our swarm, and sent until an answer is posted. **Bundle open
+  questions** copies the chosen questions as text and marks them sent; SRI
+  itself sends nothing.
 - A question can be made **from a Zulip message**: "→ SRI question" in the
   message's ⋯ menu (overlay feature F8, desktop app only) hands the message
   to SRI, which comes up with a dialog holding the question to look over:
@@ -106,10 +114,15 @@ it is kept).
   the overlay's organization (`sri-question-from-post`).
 - **Answers** are posted from a question's page, with who gave them, a
   verdict in the words of Iliad's question list, key points (a line
-  "Covered: ..." becomes a block named Covered) and optionally the artifact
-  that holds the full answer. The Answers panel lists them one to a line,
-  counted and filtered by verdict. A new library starts with three sample
-  pairs from the list (`app/main/sri-samples.ts`).
+  "Covered: ..." becomes a block named Covered) and optionally a file that
+  holds the full answer, attached in the answer's dialog and read from the
+  question's page. That file is the answer's own and no artifact: it is
+  not listed in My artifacts, is not chosen from them, and goes when it is
+  taken off its answer or the answer is deleted (`ofAnswer` in
+  `app/common/sri.ts`; the end of `SriStore.act`). Libraries from when an
+  answer named an artifact are put right by `SriStore.adoptAnswerFiles`. Among the answered questions the list counts
+  the verdicts, and a count narrows the list to that verdict. A new library
+  starts with three sample pairs from the list (`app/main/sri-samples.ts`).
 - An answer a model wrote (from Anthropic or the swarm) stands on a peach
   ground with a peach edge, and "unverified model output" and the answerer's
   name in the list are set in the same tone; an answer written here keeps
@@ -153,6 +166,31 @@ it is kept).
     not plain text. A Markdown table is shown as a table whose cells are
     typed into; Enter starts a row below, Tab moves between cells, a row
     left empty is not kept, and only a changed row is written anew.
+  - **Long notes are folded.** Every heading has a mark that folds the
+    lines under it, up to the next heading. Open questions and Discussion
+    start folded, each saying how many lines it holds, and so do the lines
+    under the title when they only say what the page says already (date,
+    participants, source). What the person folds or unfolds is remembered
+    while the app is open. Folding only puts lines out of sight
+    (`foldSections` in `sri-views.ts`): they stay on the page, so typing
+    saves all of the notes, and looking for words unfolds everything. Lines
+    are kept to a width that is easy to read, with air between one point
+    and the next.
+  - **Shorten** has the model write a meeting's notes again so that they
+    can be read in a minute (`Meetings.shorten`). The model is given the
+    parts of the notes only, never the transcript; what stands above the
+    first part and the line that says who wrote the notes stay as they
+    are. It is an edit like any other, so an approval no longer covers the
+    notes. The notes as they were are kept beside them
+    (`summary.longer.md`) and **Put the longer notes back** restores them.
+    Notes that come back no shorter, or without parts, change nothing.
+  - **What the model is asked for** (`shape` in `sri-meetings-prepare.ts`):
+    a part "In short" of two or three sentences first, then Decisions,
+    Action items, Open questions and Discussion, each a list of at most five
+    points of one sentence, those of Discussion beginning with a few words
+    in bold that name what the point is about. This holds for meetings
+    prepared from now on and for notes that are shortened; other notes that
+    are already here stay as they are.
   - **Transcript** is the other side of a meeting's page: as shared, with a
     mark where a passage was taken out, or as said. For a research meeting
     each marked passage can be kept after all or removed again, and words
@@ -164,6 +202,48 @@ it is kept).
     theirs alone, with a receipt kept from before the upload; or to My
     artifacts as a Markdown document. Once saved, what it censors can no
     longer be changed.
+  - **A meeting opens on its brief**, which the model writes from the notes
+    alone, never from the transcript (`briefOf` in
+    `sri-meetings-prepare.ts`, `SriBrief` in `app/common/sri.ts`): what the
+    meeting came to in a sentence or two, then decisions, action items and
+    open questions in a few words each, and each discussion point as what
+    it is about and what was said. The brief has one item for every point
+    of the notes: it is short because each is said in few words, not
+    because points are dropped. On the page every part is a heading over a
+    rule and every point a line ruled off from the next, so that none runs
+    into another; points that stand alone on their line are numbered. A
+    click on a point shows the point of the notes it was taken from. A
+    change to what the model is asked for is given a new number (`briefWay`)
+    and the briefs that are already there are then written anew. The brief is kept beside the notes
+    (`brief.json`, with the hash of the notes it is of) and is no version
+    of them: writing it changes neither the notes nor an approval, and it
+    is never saved anywhere else. It is written in the background, one
+    meeting after another, for every meeting still to be dealt with and
+    for any meeting that is opened; a brief of notes that have since
+    changed says so and is written anew when the meeting is next opened,
+    or by itself once the notes have been left alone for ten minutes.
+    The written brief is typed into where it stands: every piece of it is
+    a box of its own, Enter starts a point under the caret's, a point
+    emptied of its words is gone, and what stands on the page is read back
+    (`readBrief`) and kept when a piece is left (`Meetings.saveBrief`).
+    A brief a person changed is theirs: it is not written anew by itself,
+    whatever happens to the notes, only when they ask, and the notes are
+    not touched by it. The mark at the end of a point shows the point of
+    the notes under it.
+    Until a brief is there, the page shows the notes themselves cut down
+    (`briefParts` in `sri-views.ts`): one line a point, cut off at the end
+    of the line and shown whole when clicked, open questions and the
+    discussion a heading and a count until opened. Nothing is typed into
+    the brief. **Notes** is the notes in full, to read and to type into,
+    and **Transcript** what was said.
+  - **A meeting's page** is its notes and little else, so that it can be
+    taken in at a glance: one line above them says which kind of meeting it
+    is (what either kind means is said when its choice is pointed at), one
+    line below them says how many passages are censored and opens into the
+    list, and one row at the foot holds what there is to do: approve, then
+    save, and Done or Skip. The lines in which the notes say that they are a
+    draft or that a model wrote them are set small; they stay part of the
+    notes.
   - The count beside "Meetings" is the meetings not yet saved, done or
     skipped.
 - **Finding words** on the page that is open: ⌘F or Ctrl+F shows a small
@@ -182,30 +262,47 @@ it is kept).
 - **My artifacts** holds papers, notes, data and figures (PDF, Markdown,
   text, TeX, notebooks, CSV, JSON, PNG, JPEG), uploaded or dropped on the
   page. SRI keeps its own copy, so the original can be moved or deleted.
-  PDFs, images and plain text open inside the app, in a web view that shares
-  nothing with the Zulip side; other kinds open in the system's program for
-  them. Inside the code and the library file they are still called papers.
-  The papers that answers link to are listed apart, under "Papers of
-  answers": removing one takes "Read the paper" off its answer, and its
-  Remove says so before it goes ahead.
-  Each artifact is **self-made** or **context** (someone else's work kept
-  for reference) once the person says which: the list asks "Self-made?" on
-  each one that has neither, shows the choice as a chip, and can be narrowed
-  to either kind. It is also among an artifact's details. Notes the app
-  wrote itself, such as a meeting's, are self-made from the start.
+  Inside the code and the library file they are still called papers.
+  The panel is a table of files in two groups, **Self-made** and **Context**
+  (someone else's work kept for reference); any that are neither yet stand
+  above them, each asking which it is. Notes the app wrote itself, such as a
+  meeting's, are self-made from the start.
+  Each artifact has a page of its own, which says what it is before the
+  file is opened: its name, a description in the person's words (typed into
+  where it is read, saved when the box is left), and under Details whether
+  it is self-made or context, its project and its tags. Artifacts and
+  answers know nothing of each other.
+  Nothing about an artifact is changed anywhere else; Remove is there
+  too. A change to the name,
+  the project or the tags does not draw the page afresh (`changeArtifact` in
+  `sri.ts`), so the box clicked into next keeps the caret.
+  **Open** on that page shows a PDF, an image or plain text on a page of
+  its own, in a web view that shares nothing with the Zulip side; other
+  kinds have only **Open in its default app**. Back leads from the file to
+  the artifact's page, and from there to where it was opened from.
 - A link to a Zulip conversation, anywhere in a project's notes or
   description or in a question or answer, is shown by its channel and topic
   and opens that conversation on the Zulip side. Notes are text with live
   links until clicked, then a box to type in.
-- The bar also counts down to one event ("Group retreat in 10 days") and to
-  the end of the sprint ("23 days left until the end of the sprint"). A new
-  library starts with that sample event and sprint, dated from the day it is
-  first opened, so there is something to see; click either to change the
-  names and dates, or empty a name to show nothing. The × hides the event's
-  notice until the schedule is next changed.
+- **Events** lists what is coming up (a retreat, a deadline), nearest first,
+  the sprint as a line with the events marked on it, and what is past. An
+  event has a page of its own: when and where it is, and details typed into
+  where they are read (the plan, who is coming, links to Zulip threads),
+  saved when the box is left. Its name, days and place are changed with
+  Edit. Older libraries kept one event inside the schedule;
+  `SriStore.seedSchedule` moves it into the list.
+- The bar also counts down to the nearest event ("Group retreat in 10
+  days") and to the end of the sprint ("23 days left until the end of the
+  sprint"). A new library starts with that sample event and sprint, dated
+  from the day it is first opened, so there is something to see. A click on
+  the event's notice shows the event's page; a click on the sprint changes
+  its name and dates. The × hides that event's notice, which makes way for
+  the next event's, until the event is next changed.
 - The **Command panel style** box at the bottom of SRI's left column switches
   to a starship-console look. It changes colours, shapes and type only (the
-  last section of `sri.css`) and is remembered on this computer.
+  last section of `sri.css`) and is remembered on this computer. The box is
+  at the same place in both looks, so a second click on the same spot
+  switches back; the numbers that make it so are explained at `.sri-skin`.
 
 To do:
 

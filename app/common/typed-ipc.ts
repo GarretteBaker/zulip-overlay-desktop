@@ -1,6 +1,7 @@
 import type {DndSettings} from "./dnd-util.ts";
 import type {
   SriAction,
+  SriBrief,
   SriLibrary,
   SriMeeting,
   SriMeetingNotes,
@@ -37,7 +38,13 @@ export type MainMessage = {
 export type MainCall = {
   "sri-read": () => SriLibrary;
   "sri-action": (action: SriAction) => SriLibrary;
-  "sri-import": (paths: string[], projectId: string | null) => SriLibrary;
+  // Copies files into the library; with no paths, asks which. With
+  // `forAnswer` it is one file, to be an answer's and no artifact.
+  "sri-import": (
+    paths: string[],
+    projectId: string | null,
+    forAnswer?: boolean,
+  ) => SriLibrary;
   "sri-open": (id: string) => SriLibrary;
   "sri-view": (id: string) => string | null;
   // The meetings on this computer, after doing what was asked first:
@@ -47,7 +54,13 @@ export type MainCall = {
     first: "list" | "check" | "connect" | "disconnect",
   ) => SriMeetings;
   "sri-meetings-waiting": () => number | null;
+  // The notes of a meeting that was opened; a brief of them that is
+  // wanting is then written in the background.
   "sri-meeting-notes": (id: string) => SriMeetingNotes;
+  // Asks for the brief to be written anew.
+  "sri-meeting-brief": (id: string) => SriMeetingNotes;
+  // Keeps the brief as a person changed it on the page.
+  "sri-meeting-brief-save": (id: string, brief: SriBrief) => SriMeetingNotes;
   "sri-meeting-transcript": (id: string) => SriMeetingTranscript;
   // Each of these changes the version named by `digest` and gives the
   // notes as they are afterwards.
@@ -80,6 +93,13 @@ export type MainCall = {
     id: string,
     digest: string,
     summary: string,
+  ) => SriMeetingNotes;
+  // Has the model write the notes again, shorter; or, with `back`, puts
+  // back the notes as they were before that.
+  "sri-meeting-shorten": (
+    id: string,
+    digest: string,
+    back: boolean,
   ) => SriMeetingNotes;
   // Each gives the meetings as they are afterwards.
   "sri-meeting-research": (

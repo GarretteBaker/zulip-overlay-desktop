@@ -10,6 +10,7 @@ import {setImmediate, setTimeout as wait} from "node:timers/promises";
 
 import {JSDOM} from "jsdom";
 
+import {addDays, toDay} from "../app/common/sri.ts";
 import {SriStore} from "../app/main/sri-store.ts";
 
 registerHooks({
@@ -33,6 +34,8 @@ registerHooks({
 });
 
 const {mountSri} = await import("../app/renderer/js/pages/sri.ts");
+const {foldSections, foldedAtFirst} =
+  await import("../app/renderer/js/pages/sri-views.ts");
 
 // One page, one library; each test below carries on from the one before.
 const directory = await fs.mkdtemp(path.join(os.tmpdir(), "sri-ui-test-"));
@@ -163,6 +166,11 @@ const meetingNotes = {
   driveUrl: null,
   sriUrl: null,
   artifactId: null,
+  longer: false,
+  brief: null,
+  briefStale: false,
+  briefing: false,
+  briefEdited: false,
 };
 // What was said in it, as said and as shared.
 const said = [
@@ -176,6 +184,7 @@ const said = [
   "",
 ].join("\n");
 const meetingCalls = [];
+let longNotes = ""; // A meeting's notes as they were before being shortened
 const readerAsked = []; // What an artifact's own page was asked to find
 // What was said, without what is censored.
 const sharedTranscript = () => {
@@ -223,7 +232,7 @@ Object.defineProperties(globalThis, {
         }
 
         case "sri-import": {
-          return store.importFiles([paper], projectId);
+          return store.importFiles([paper], projectId, rest[1] ?? false);
         }
 
         case "sri-open": {
@@ -277,6 +286,39 @@ Object.defineProperties(globalThis, {
           }
 
           return changedNotes({summary: `${summary}\n`, approved: false});
+        }
+
+        case "sri-meeting-brief-save": {
+          const [brief] = rest;
+          meetingCalls.push(["brief-save", argument, brief]);
+          Object.assign(meetingNotes, {brief, briefEdited: true});
+          return structuredClone(meetingNotes);
+        }
+
+        case "sri-meeting-brief": {
+          meetingCalls.push(["brief", argument]);
+          meetingNotes.briefing = true;
+          return structuredClone(meetingNotes);
+        }
+
+        case "sri-meeting-shorten": {
+          const [digest, back] = rest;
+          meetingCalls.push(["shorten", argument, digest, back]);
+          if (digest !== meetingNotes.digest) {
+            throw new Error("This version changed. Open the meeting again.");
+          }
+
+          if (back) {
+            return changedNotes({summary: longNotes, longer: false});
+          }
+
+          longNotes = meetingNotes.summary;
+          return changedNotes({
+            summary:
+              "# Features of tree tensor networks\n\n## In short\n\nThe second feature is tested.\n\n## Discussion\n\n- **Plots** were shown.\n",
+            approved: false,
+            longer: true,
+          });
         }
 
         case "sri-meeting-censor": {
@@ -424,6 +466,14 @@ const submit = async (selector) => {
   await flush();
 };
 
+// A box whose value was changed and then left.
+const change = async (selector, value) => {
+  const box = $(selector);
+  box.value = value;
+  box.dispatchEvent(new dom.window.Event("change", {bubbles: true}));
+  await flush();
+};
+
 const key = (selector, name) => {
   $(selector).dispatchEvent(
     new dom.window.KeyboardEvent("keydown", {key: name, bubbles: true}),
@@ -451,18 +501,44 @@ test("the bar counts down to the event and the sprint, over Zulip too", async (t
   t.assert.strictEqual($("#content").hasAttribute("inert"), false);
 });
 
-test("SRI opens over Zulip as a deck of four panels", async (t) => {
+test("SRI opens over Zulip on a short overview", async (t) => {
   await click('[data-workspace="sri"]');
   t.assert.strictEqual($("#sri").hidden, false);
   // Zulip keeps its place in the page; it is only made inert.
   t.assert.strictEqual($("#content").hasAttribute("inert"), true);
   t.assert.strictEqual($("#content").hidden, false);
+  // The column of panels: questions and their answers are one panel, and
+  // nothing above them names the page.
   t.assert.deepStrictEqual(
-    $$(".sri-tile-label").map((label) => label.textContent),
-    ["Questions", "Answers", "My projects", "My artifacts"],
+    $$(".sri-nav-label").map((label) => label.textContent),
+    [
+      "Overview",
+      "Questions & answers",
+      "Meetings",
+      "My projects",
+      "My artifacts",
+      "Events",
+    ],
   );
+  t.assert.strictEqual(text(".sri-rail-head"), "");
+  t.assert.strictEqual(text(".sri-title"), "Overview");
+  // The overview is three short lists: what waits for the person, what is
+  // coming up and what was touched last. It repeats no panel.
+  t.assert.deepStrictEqual(
+    $$(".sri-heading").map((heading) => heading.textContent),
+    ["Waiting for you", "Coming up", "Recent"],
+  );
+  t.assert.strictEqual($(".sri-tile"), null);
+  t.assert.strictEqual($(".sri-main .sri-button"), null);
+  t.assert.deepStrictEqual(
+    $$(".sri-main [data-go]").map((line) =>
+      line.textContent.replaceAll(/\s+/gv, " ").trim(),
+    ),
+    ["3 Meetings to look at", "All events"],
+  );
+  t.assert.match(text(".sri-event-row"), /Group retreat in 10 days/v);
   t.assert.strictEqual(document.activeElement, $(".sri-command-input"));
-  await click('.sri-tile[data-go="papers"]');
+  await click('.sri-nav-item[data-go="papers"]');
   t.assert.strictEqual(text(".sri-title"), "My artifacts");
   t.assert.strictEqual(
     $('.sri-nav-item[data-go="papers"]').getAttribute("aria-current"),
@@ -524,54 +600,116 @@ test("a project keeps next steps and saves notes as they are typed", async (t) =
   t.assert.strictEqual(store.read().projects[0].notes, "Typed, then gone.");
 });
 
-test("artifacts are uploaded into a project, edited safely, read here and removed on a second click", async (t) => {
+test("artifacts are uploaded into a project, changed on their own page and removed on a second click", async (t) => {
   await click('.sri-nav-item[data-go="projects"]');
   await click('[data-act="show-project"]');
   t.assert.strictEqual(text(".sri-notes-view"), " Typed, then gone. ");
   await click('[data-act="upload"]');
   await imported(1);
-  t.assert.strictEqual(
-    store.read().papers[0].projectId,
-    store.read().projects[0].id,
-  );
+  const project = store.read().projects[0].id;
+  t.assert.strictEqual(store.read().papers[0].projectId, project);
   t.assert.match(text(".sri-status"), /1 artifact added/v);
 
-  await click('[data-act="edit-paper"]');
-  t.assert.strictEqual($('dialog [name="title"]').value, "Attention notes");
-  fill('dialog [name="title"]', '<img src=x onerror="bad()">');
-  fill('dialog [name="tags"]', "attention, to read, attention");
-  await submit("dialog form");
+  // An artifact has a page of its own, which says what it is before the
+  // file is opened: nothing is loaded yet.
+  await click('[data-act="open-paper"]');
+  t.assert.strictEqual($(".sri-reader"), null);
+  t.assert.strictEqual($(".sri-title-input").value, "Attention notes");
+  t.assert.match(
+    text(".sri-lede"),
+    /MD · 1 KB · added today · not opened yet/v,
+  );
+  t.assert.strictEqual($('[data-change="paper-project"]').value, project);
+  t.assert.strictEqual($("dialog"), null);
+  t.assert.deepStrictEqual(
+    $$(".sri-heading").map((heading) => heading.textContent),
+    ["Description", "Details"],
+  );
+
+  // Its description is typed into where it is read, and saved on leaving.
+  t.assert.match(text(".sri-description"), /No description yet/v);
+  await click(".sri-description");
+  t.assert.strictEqual(document.activeElement, $("[data-description]"));
+  fill("[data-description]", "Notes on attention.\nKept for the appendix.");
+  $("[data-description]").dispatchEvent(
+    new dom.window.FocusEvent("focusout", {bubbles: true}),
+  );
+  await flush();
+  t.assert.strictEqual($("[data-description]"), null);
+  t.assert.strictEqual(
+    store.read().papers[0].description,
+    "Notes on attention.\nKept for the appendix.",
+  );
+  t.assert.match(text(".sri-description"), /Kept for the appendix/v);
+
+  // Its name and tags are changed where they stand. The page is left as it
+  // is, so the box clicked into next keeps the caret.
+  const tags = $('[data-change="paper-tags"]');
+  await change(".sri-title-input", '<img src=x onerror="bad()">');
+  await change('[data-change="paper-tags"]', "attention, to read, attention");
   t.assert.strictEqual($("#sri img"), null);
-  t.assert.match(text(".sri-row-title"), /<img/v);
+  t.assert.strictEqual($('[data-change="paper-tags"]'), tags);
+  t.assert.strictEqual(text(".sri-status"), "Saved.");
+  t.assert.strictEqual(
+    store.read().papers[0].title,
+    '<img src=x onerror="bad()">',
+  );
   t.assert.deepStrictEqual(store.read().papers[0].tags, [
     "attention",
     "to read",
   ]);
+  // The description stays when something else is changed.
+  t.assert.match(store.read().papers[0].description, /^Notes on attention/v);
+  // A name cannot be emptied.
+  await change(".sri-title-input", " ");
+  t.assert.strictEqual(
+    $(".sri-title-input").value,
+    '<img src=x onerror="bad()">',
+  );
+  // Taken out of its project and put back.
+  await change('[data-change="paper-project"]', "");
+  t.assert.strictEqual(store.read().papers[0].projectId, null);
+  await change('[data-change="paper-project"]', project);
+  t.assert.strictEqual(store.read().papers[0].projectId, project);
 
-  // A kind the app can show opens inside it, with a way out to the
-  // system's own program and a way back.
-  await click('[data-act="open-paper"]');
+  // Open shows a kind the app can show, here, on a page of its own. There
+  // is a way out to the system's own program, and a way back.
+  await click('[data-act="read-paper"]');
   t.assert.match($(".sri-reader").getAttribute("src"), /^file:.*\.md$/v);
   t.assert.strictEqual(
     text(".sri-reader-title"),
     '<img src=x onerror="bad()">',
   );
+  t.assert.strictEqual($("#sri img"), null);
   t.assert.deepStrictEqual(opened, []);
   await click('[data-act="open-outside"]');
   t.assert.deepStrictEqual(opened, [store.read().papers[0].id]);
+  // Back leads to the artifact's page, and from there to the project.
+  await click('[data-act="back"]');
+  t.assert.strictEqual($(".sri-reader"), null);
+  t.assert.strictEqual(
+    $(".sri-title-input").value,
+    '<img src=x onerror="bad()">',
+  );
   await click('[data-act="back"]');
   t.assert.strictEqual(text(".sri-title"), "Attention study");
+  t.assert.match(text(".sri-file-row"), /MD <img .* attention ?to read/v);
+  t.assert.strictEqual($("#sri img"), null);
 
+  // Removing is on the artifact's page too, and asks once more.
   await click('.sri-nav-item[data-go="papers"]');
   await click('[data-act="upload"]');
   await imported(2);
   t.assert.strictEqual(store.read().papers.length, 2);
+  await click('[data-act="open-paper"]');
+  t.assert.strictEqual($(".sri-title-input").value, "Attention notes");
   const remove = $('[data-act="delete-paper"]');
   await click(remove);
   t.assert.strictEqual(remove.textContent, "Really remove?");
   t.assert.strictEqual(store.read().papers.length, 2);
   await click(remove);
   t.assert.strictEqual(store.read().papers.length, 1);
+  t.assert.strictEqual(text(".sri-title"), "My artifacts");
 });
 
 test("a Zulip link in a project's notes is a reference that opens the thread", async (t) => {
@@ -621,9 +759,15 @@ test("a question opens to its statement, and has a page with its answer in block
   t.assert.strictEqual($(".sri-question form"), null);
   t.assert.match(text(".sri-question-body"), /No statement yet\. Details/v);
 
-  // The Answers panel lists what still waits and leads to its page.
-  await click('.sri-nav-item[data-go="answers"]');
-  const waiting = $$('.sri-section [data-act="show-question"]');
+  // One list holds every question, answered or not, newest first; each
+  // leads to its page.
+  t.assert.strictEqual(text(".sri-title"), "Questions and answers");
+  t.assert.strictEqual($('.sri-nav-item[data-go="answers"]'), null);
+  t.assert.strictEqual(
+    $('.sri-segment[aria-pressed="true"]').dataset.id,
+    "all",
+  );
+  const waiting = $$('.sri-question [data-act="show-question"]');
   t.assert.strictEqual(waiting.length, 2);
   await click(waiting[1]);
   t.assert.strictEqual(text(".sri-title"), "Is attention all you need?");
@@ -634,11 +778,28 @@ test("a question opens to its statement, and has a page with its answer in block
   await click('[data-act="write-answer"]');
   t.assert.strictEqual($('dialog [name="from"]').value, "self");
   fill('dialog [name="text"]', "For translation, nearly.");
-  $('dialog [name="paperId"]').value = store.read().papers[0].id;
+  // An answer has a file of its own, attached here. It is no artifact:
+  // nothing is chosen from My artifacts, and nothing is added to them.
+  t.assert.strictEqual($("dialog select[name=paperId]"), null);
+  t.assert.strictEqual(text(".sri-attach-name"), "No file");
+  t.assert.strictEqual($("[data-detach]").hidden, true);
+  const artifacts = text('.sri-nav-item[data-go="papers"] .sri-nav-count');
+  await click("dialog [data-attach]");
+  await imported(2);
+  await flush();
+  t.assert.strictEqual(text(".sri-attach-name"), "Attention notes");
+  t.assert.strictEqual($("[data-detach]").hidden, false);
+  const attached = store.read().papers.at(-1);
+  t.assert.strictEqual(attached.ofAnswer, true);
+  t.assert.strictEqual($('dialog [name="paperId"]').value, attached.id);
   await submit("dialog form");
   t.assert.deepStrictEqual(
     store.read().answers.map((answer) => [answer.text, answer.paperId]),
-    [["For translation, nearly.", store.read().papers[0].id]],
+    [["For translation, nearly.", attached.id]],
+  );
+  t.assert.strictEqual(
+    text('.sri-nav-item[data-go="papers"] .sri-nav-count'),
+    artifacts,
   );
   t.assert.match(text(".sri-answer-card"), /Written here · today/v);
   t.assert.doesNotMatch(text(".sri-answer-card"), /unverified/v);
@@ -646,11 +807,14 @@ test("a question opens to its statement, and has a page with its answer in block
   t.assert.strictEqual($(".sri-answer-card").dataset.written, "person");
   t.assert.strictEqual($(".sri-origin"), null);
 
-  // Its artifact is read inside the app, and Back returns to the question.
-  t.assert.match(text(".sri-file"), /Open the artifact MD, 1 KB/v);
+  // Its file is read here, straight from the question's page, and Back
+  // returns to the question.
+  t.assert.match(text(".sri-file"), /Read the file MD, 1 KB/v);
   await click(".sri-file");
   t.assert.match($(".sri-reader").getAttribute("src"), /^file:/v);
+  t.assert.strictEqual(text(".sri-reader-title"), "Attention notes");
   await click('[data-act="back"]');
+  t.assert.strictEqual($(".sri-reader"), null);
   t.assert.strictEqual(text(".sri-title"), "Is attention all you need?");
 
   // Key points become blocks of their own, named by their labels.
@@ -677,42 +841,83 @@ test("a question opens to its statement, and has a page with its answer in block
   t.assert.match(text(".sri-file"), /Read the paper MD, 1 KB/v);
   // A model's answer is marked as a whole, and says so in the same tone.
   t.assert.strictEqual($(".sri-answer-card").dataset.written, "model");
-  t.assert.strictEqual(text(".sri-origin"), "unverified model output");
+  t.assert.strictEqual(
+    text(".sri-answer-card .sri-origin"),
+    "unverified model output",
+  );
 
-  // Back leads to where the page was reached from; the answer is listed
-  // there on one line, and the counts by verdict choose what is listed.
+  // Back leads to the list, where the question now says who answered, in
+  // the tone of a model's writing, and shows the verdict.
   await click('[data-act="back"]');
-  t.assert.strictEqual(text(".sri-title"), "Answers");
-  t.assert.match(text(".sri-rows .sri-row"), /Is attention all you need\?/v);
-  t.assert.strictEqual(text(".sri-rows .sri-origin"), "Our swarm");
-  t.assert.match(text(".sri-rows .sri-row-meta"), /Our swarm · today$/v);
+  t.assert.strictEqual(text(".sri-title"), "Questions and answers");
+  const answered = $$(".sri-question").at(-1);
+  t.assert.match(answered.textContent, /Is attention all you need\?/v);
+  t.assert.strictEqual(
+    answered.querySelector(".sri-origin").textContent,
+    "Our swarm",
+  );
+  t.assert.match(
+    answered
+      .querySelector(".sri-row-meta")
+      .textContent.replaceAll(/\s+/gv, " "),
+    /^Answered by Our swarm today · asked today/v,
+  );
+  t.assert.match(
+    answered.querySelector(".sri-verdict").textContent,
+    /letter, spirit unclear/v,
+  );
+  t.assert.strictEqual($(".sri-tally"), null);
+
+  // Among the answered, the counts by verdict choose what is listed, and
+  // a line says what a model's answer is worth.
+  await click('.sri-segment[data-id="answered"]');
+  t.assert.strictEqual($$(".sri-question").length, 1);
+  t.assert.match(text(".sri-question-body"), /Details and answer/v);
+  t.assert.match(text(".sri-unverified"), /unverified model output/v);
   t.assert.match(text('.sri-tally-item[data-id="letter"]'), /^ 1 Solved/v);
   await click('.sri-tally-item[data-id="partial"]');
-  t.assert.strictEqual($(".sri-rows .sri-verdict"), null);
+  t.assert.strictEqual($(".sri-question"), null);
+  t.assert.match(text(".sri-empty"), /No answer has this verdict/v);
   await click('.sri-tally-item[data-id="all"]');
-  t.assert.notStrictEqual($(".sri-rows .sri-verdict"), null);
-  // In the list of questions it now shows its verdict.
+  t.assert.notStrictEqual($(".sri-question .sri-verdict"), null);
+
+  // My artifacts knows nothing of answers: the answer's file is not
+  // listed there, and no artifact's page speaks of an answer.
+  await click('.sri-nav-item[data-go="papers"]');
+  t.assert.deepStrictEqual(
+    $$(".sri-file-row .sri-row-title").map((title) => title.textContent),
+    ['<img src=x onerror="bad()">'],
+  );
+  t.assert.doesNotMatch(text(".sri-main"), /answer/iv);
+  await click('[data-act="open-paper"]');
+  t.assert.deepStrictEqual(
+    $$(".sri-heading").map((heading) => heading.textContent),
+    ["Description", "Details"],
+  );
+  t.assert.doesNotMatch(text(".sri-main"), /answer/iv);
+
+  // The file is taken off its answer in the answer's dialog, and is gone
+  // with that; closing the dialog without saving changes nothing.
   await click('.sri-nav-item[data-go="questions"]');
   await click('.sri-segment[data-id="answered"]');
-  t.assert.match(text(".sri-question .sri-verdict"), /letter, spirit unclear/v);
-  t.assert.match(text(".sri-question-body"), /Details and answer/v);
-
-  // The paper an answer links to is kept apart in My artifacts, and its
-  // Remove says what the answer would lose before it goes ahead.
-  await click('.sri-nav-item[data-go="papers"]');
-  t.assert.match(text(".sri-empty"), /No artifacts of your own yet/v);
-  t.assert.match(text(".sri-section"), /Papers of answers/v);
-  t.assert.match(text(".sri-section .sri-row-main"), /paper of an answer/v);
-  const cited = $('.sri-section [data-act="delete-paper"]');
-  await click(cited);
-  t.assert.strictEqual(
-    cited.textContent,
-    "Its answer loses the paper. Remove?",
+  await click('.sri-question [data-act="show-question"]');
+  await click('[data-act="edit-answer"]');
+  t.assert.strictEqual(text(".sri-attach-name"), "Attention notes");
+  await click("dialog [data-detach]");
+  t.assert.strictEqual(text(".sri-attach-name"), "No file");
+  await click("dialog [data-cancel]");
+  t.assert.strictEqual(store.read().answers[0].paperId, attached.id);
+  await click('[data-act="edit-answer"]');
+  await click("dialog [data-detach]");
+  await submit("dialog form");
+  t.assert.strictEqual(store.read().answers[0].paperId, null);
+  t.assert.strictEqual($(".sri-file"), null);
+  t.assert.deepStrictEqual(
+    store.read().papers.map((one) => one.title),
+    ['<img src=x onerror="bad()">'],
   );
-  t.assert.strictEqual(
-    store.read().answers[0].paperId,
-    store.read().papers[0].id,
-  );
+  await click('.sri-nav-item[data-go="questions"]');
+  await click('.sri-segment[data-id="all"]');
 });
 
 test("a question points at its Zulip thread and goes out in a bundle", async (t) => {
@@ -820,7 +1025,7 @@ test("the command line finds things, runs commands and makes new ones", async (t
     store.read().questions.at(-1).text,
     "why is the sky blue?",
   );
-  t.assert.strictEqual(text(".sri-title"), "Questions");
+  t.assert.strictEqual(text(".sri-title"), "Questions and answers");
 });
 
 test("the box switches to the command panel look and remembers it", async (t) => {
@@ -829,16 +1034,15 @@ test("the box switches to the command panel look and remembers it", async (t) =>
   t.assert.strictEqual(document.body.classList.contains("sri-console"), true);
   t.assert.strictEqual(dom.window.localStorage.getItem("sri-console"), "1");
   // The same page, only dressed differently.
-  t.assert.strictEqual(text(".sri-title"), "Questions");
+  t.assert.strictEqual(text(".sri-title"), "Questions and answers");
   await click(".sri-skin-box");
   t.assert.strictEqual(document.body.classList.contains("sri-console"), false);
   t.assert.strictEqual(dom.window.localStorage.getItem("sri-console"), "0");
 });
 
-test("the schedule is edited from the bar and its notice can be dismissed", async (t) => {
+test("the sprint is edited from the bar", async (t) => {
   await click(".app-sprint");
-  t.assert.strictEqual($('dialog [name="eventLabel"]').value, "Group retreat");
-  fill('dialog [name="eventLabel"]', "Demo day");
+  t.assert.strictEqual($('dialog [name="sprintLabel"]').value, "the sprint");
   fill('dialog [name="sprintLabel"]', "Sprint 14");
   fill('dialog [name="sprintEnd"]', "2000-01-01");
   await submit("dialog form");
@@ -846,16 +1050,135 @@ test("the schedule is edited from the bar and its notice can be dismissed", asyn
   fill('dialog [name="sprintEnd"]', store.read().schedule.sprint.end);
   await submit("dialog form");
   t.assert.strictEqual($("dialog"), null);
-  t.assert.strictEqual(text(".app-notice-text"), " Demo day in 10 days ");
   t.assert.strictEqual(
     text(".app-sprint-text"),
     "23 days left until the end of Sprint 14",
   );
+});
 
+test("an event has a page with what is known about it, reached from the bar and from Events", async (t) => {
+  // The notice in the bar leads to the event, from the Zulip side too.
+  await click('[data-workspace="zulip"]');
+  await click(".app-notice-text");
+  t.assert.strictEqual($("#sri").hidden, false);
+  t.assert.strictEqual(text(".sri-title"), "Group retreat");
+  t.assert.strictEqual(text(".sri-lede").trim(), "In 10 days");
+  t.assert.strictEqual(
+    $('.sri-nav-item[data-go="events"]').getAttribute("aria-current"),
+    "page",
+  );
+  t.assert.deepStrictEqual(
+    $$(".sri-block-label").map((label) => label.textContent),
+    ["When", "Where"],
+  );
+  t.assert.match(text(".sri-blocks"), / – .*Not said yet/v);
+
+  // Its details are typed into where they are read, and saved on leaving.
+  const thread =
+    "https://alignment-theory.zulipchat.com/#narrow/channel/12-retreat/topic/Travel/near/7";
+  t.assert.match(text(".sri-notes-view"), /No details yet/v);
+  await click(".sri-notes-view");
+  t.assert.strictEqual(document.activeElement, $("[data-event-detail]"));
+  fill("[data-event-detail]", `Bring boots.\n\n${thread}`);
+  $("[data-event-detail]").dispatchEvent(
+    new dom.window.FocusEvent("focusout", {bubbles: true}),
+  );
+  await flush();
+  t.assert.strictEqual($("[data-event-detail]"), null);
+  t.assert.strictEqual(
+    store.read().events[0].detail,
+    `Bring boots.\n\n${thread}`,
+  );
+  t.assert.strictEqual(
+    text(".sri-notes-view [data-act=open-thread]"),
+    " retreat › Travel ",
+  );
+
+  // Its name, days and place are changed in a dialog; the details stay.
+  await click('[data-act="edit-event"]');
+  t.assert.strictEqual($('dialog [name="label"]').value, "Group retreat");
+  const start = $('dialog [name="date"]').value;
+  fill('dialog [name="label"]', "Demo day");
+  fill('dialog [name="place"]', "The lake house");
+  fill('dialog [name="end"]', "2000-01-01");
+  await submit("dialog form");
+  t.assert.match(text(".sri-dialog-error"), /end on or after/v);
+  fill('dialog [name="end"]', "");
+  await submit("dialog form");
+  t.assert.strictEqual($("dialog"), null);
+  t.assert.strictEqual(text(".sri-title"), "Demo day");
+  t.assert.match(text(".sri-blocks"), /The lake house/v);
+  t.assert.deepStrictEqual(
+    store.read().events.map((event) => ({...event, id: ""})),
+    [
+      {
+        id: "",
+        label: "Demo day",
+        date: start,
+        end: null,
+        place: "The lake house",
+        detail: `Bring boots.\n\n${thread}`,
+        dismissed: false,
+      },
+    ],
+  );
+  t.assert.strictEqual(text(".app-notice-text"), " Demo day in 10 days ");
+
+  // Events lists what is coming up, nearest first, and adds to it.
+  await click('.sri-nav-item[data-go="events"]');
+  t.assert.strictEqual(text(".sri-title"), "Events");
+  t.assert.match(
+    text(".sri-event-row"),
+    /Demo day in 10 days · The lake house/v,
+  );
+  await click('[data-act="new-event"]');
+  fill('dialog [name="label"]', "Reading week");
+  fill('dialog [name="date"]', toDay(addDays(new Date(), 3)));
+  fill('dialog [name="end"]', toDay(addDays(new Date(), 5)));
+  await submit("dialog form");
+  t.assert.strictEqual(text(".sri-title"), "Reading week");
+  t.assert.strictEqual(text(".app-notice-text"), " Reading week in 3 days ");
+  t.assert.strictEqual(
+    text('.sri-nav-item[data-go="events"] .sri-nav-count'),
+    "2",
+  );
+  await click('[data-act="back"]');
+  t.assert.deepStrictEqual(
+    $$(".sri-event-row .sri-row-title").map((title) => title.textContent),
+    ["Reading week", "Demo day"],
+  );
+  // The command line finds an event by its name.
+  fill(".sri-command-input", "demo");
+  t.assert.deepStrictEqual(
+    $$(".sri-result").map((result) =>
+      result.textContent.replaceAll(/\s+/gv, " ").trim(),
+    ),
+    ["Demo day Event", "Ask “demo” New question", "New project “demo” Create"],
+  );
+  await click(".sri-result");
+  t.assert.strictEqual(text(".sri-title"), "Demo day");
+
+  // A notice that is closed makes way for the next event's.
+  await click(".app-notice-close");
+  t.assert.strictEqual(text(".app-notice-text"), " Demo day in 10 days ");
   await click(".app-notice-close");
   t.assert.strictEqual($(".app-notice"), null);
-  t.assert.strictEqual(store.read().schedule.dismissed, true);
+  t.assert.deepStrictEqual(
+    store.read().events.map((event) => event.dismissed),
+    [true, true],
+  );
   t.assert.notStrictEqual($(".app-sprint"), null);
+
+  // An event is deleted from its page, on a second click.
+  const remove = $('[data-act="delete-event"]');
+  await click(remove);
+  t.assert.strictEqual(remove.textContent, "Really delete?");
+  await click(remove);
+  t.assert.strictEqual(text(".sri-title"), "Events");
+  t.assert.deepStrictEqual(
+    store.read().events.map((event) => event.label),
+    ["Reading week"],
+  );
 });
 
 test("meetings are listed, and Google is connected from the list", async (t) => {
@@ -921,7 +1244,23 @@ test("a meeting is marked research or not, in the list or on its page", async (t
   // A private meeting is not censored and is never offered for saving.
   await click($$('.sri-rows [data-act="show-meeting"]')[1]);
   t.assert.strictEqual(text(".sri-title"), "Budget for the retreat");
-  t.assert.match(text(".sri-meeting-choice"), /Nothing of it is shared/v);
+  // What either kind means is said when its choice is pointed at; the
+  // page itself is the notes and little else.
+  t.assert.match(
+    $('.sri-meeting-choice [data-act="meeting-private"]').title,
+    /Nothing of it is shared/v,
+  );
+  t.assert.strictEqual(
+    $('.sri-meeting-choice [aria-pressed="true"]').textContent.trim(),
+    "Not research",
+  );
+  t.assert.strictEqual($(".sri-block-label"), null);
+  t.assert.deepStrictEqual(
+    $$(".sri-meeting-foot .sri-button").map((button) =>
+      button.textContent.trim(),
+    ),
+    ["Done, keep private", "Skip"],
+  );
   t.assert.strictEqual($(".sri-approve"), null);
   t.assert.strictEqual($('[data-act="meeting-drive"]'), null);
   t.assert.doesNotMatch(text(".sri-main"), /Censored in the shared version/v);
@@ -964,15 +1303,290 @@ const leaveNotes = async () => {
 
 const saves = () => meetingCalls.filter(([kind]) => kind === "save");
 
+test("a meeting opens on its notes in brief: one line a point", async (t) => {
+  await click('.sri-rows [data-act="show-meeting"]');
+  t.assert.strictEqual(text(".sri-title"), "Features of tree tensor networks");
+  t.assert.deepStrictEqual(
+    $$('[data-act="meeting-tab"]').map((side) => [
+      side.textContent.trim(),
+      side.getAttribute("aria-pressed"),
+    ]),
+    [
+      ["Brief", "true"],
+      ["Notes", "false"],
+      ["Transcript", "false"],
+    ],
+  );
+  // Nothing is typed into here, and the notes' title and what they say
+  // about themselves are left out.
+  t.assert.strictEqual($("[data-summary]"), null);
+  t.assert.strictEqual($(".sri-main [contenteditable]"), null);
+  t.assert.doesNotMatch(text(".sri-brief"), /Draft — awaiting|Features/v);
+  // Every point is one line; a row of a table is who and what.
+  t.assert.deepStrictEqual(
+    $$(".sri-brief-point").map((point) =>
+      [...point.children].map((piece) => piece.textContent),
+    ),
+    [
+      ["Decisions"],
+      ["Test the second feature."],
+      ["with whitened inputs"],
+      ["Ada", "Rerun the sweep", ""],
+      ["Noor", "a | b", "Friday"],
+      ["An unbalanced ** mark stays as it is."],
+    ],
+  );
+  t.assert.deepStrictEqual(
+    $$(".sri-brief-heading").map((heading) => heading.textContent.trim()),
+    ["Open"],
+  );
+  // A point that is cut off at the end of its line is shown whole when
+  // clicked, and cut off again by another click.
+  const [, point] = $$(".sri-brief-point");
+  t.assert.strictEqual(point.title, "Test the second feature.");
+  await click(point);
+  t.assert.strictEqual(point.classList.contains("sri-open"), true);
+  await click(point);
+  t.assert.strictEqual(point.classList.contains("sri-open"), false);
+  // What is censored, and what there is to do, are below it as on the
+  // other sides.
+  t.assert.match(
+    text(".sri-censored > summary"),
+    /Censored in the shared version · 1 passage/v,
+  );
+  t.assert.notStrictEqual($(".sri-meeting-foot .sri-approve"), null);
+  await click('[data-act="back"]');
+});
+
+test("the brief the model wrote is a few words a point, with the notes one click under it", async (t) => {
+  const before = meetingNotes.summary;
+  meetingNotes.summary = [
+    "# Features of tree tensor networks",
+    "",
+    "## Decisions",
+    "",
+    "- Test the first feature.",
+    "- Test the second feature on three seeds before anything else.",
+    "",
+    "## Action items",
+    "",
+    "| Owner | Task |",
+    "|---|---|",
+    "| Ada | Rerun the sweep with whitened inputs |",
+    "",
+    "## Discussion",
+    "",
+    "- Ada said that an odd mark was left as it was **written**.",
+  ].join("\n");
+  // Until the model has written one, the page says that it is being
+  // written, or offers to have it written.
+  await click('.sri-rows [data-act="show-meeting"]');
+  t.assert.strictEqual(text(".sri-brief-note").trim(), "Write a shorter brief");
+  await click('[data-act="meeting-brief"]');
+  t.assert.deepStrictEqual(calls("brief").at(-1), [
+    "brief",
+    "records/a/transcripts/1",
+  ]);
+  t.assert.match(text(".sri-brief-note"), /A shorter brief is being written/v);
+  t.assert.strictEqual($('[data-act="meeting-brief"]'), null);
+
+  // It arrives by itself, and takes the place of the notes cut down.
+  Object.assign(meetingNotes, {
+    briefing: false,
+    brief: {
+      inShort: "The second feature is tested next.",
+      decisions: [{text: "Test the second feature", from: 2}],
+      actions: [{owner: "Ada", task: "Rerun the sweep", due: "", from: 1}],
+      questions: [],
+      discussion: [
+        {topic: "An odd mark", gist: "left as written", from: 1},
+        {topic: "Of no one point", gist: "drawn from several", from: 0},
+      ],
+    },
+  });
+  heard["sri-meetings-changed"]();
+  await flush();
+  t.assert.strictEqual($(".sri-brief-note"), null);
+  t.assert.deepStrictEqual(
+    $$(".sri-brief-heading").map((heading) =>
+      heading.textContent.replaceAll(/\s+/gv, " ").trim(),
+    ),
+    ["Decisions 1", "Action items 1", "Discussion 2"],
+  );
+  // What the meeting came to stands apart, above the parts; and the
+  // points that stand alone on their lines are numbered.
+  t.assert.strictEqual(
+    text(".sri-brief > .sri-brief-gist").trim(),
+    "The second feature is tested next.",
+  );
+  t.assert.deepStrictEqual(
+    $$(".sri-brief-points").map((list) =>
+      list.classList.contains("sri-brief-numbered"),
+    ),
+    [true, false, false],
+  );
+  const points = () =>
+    $$(".sri-brief-point").map((point) =>
+      [...point.children]
+        .filter((piece) => "field" in piece.dataset)
+        .map((piece) => piece.textContent),
+    );
+  t.assert.deepStrictEqual(points(), [
+    ["Test the second feature"],
+    ["Ada", "Rerun the sweep", ""],
+    ["An odd mark", "left as written"],
+    ["Of no one point", "drawn from several"],
+  ]);
+  // A click shows the point of the notes it was taken from; one that is
+  // taken from no one point has nothing to show.
+  const [decision, action, odd, several] = $$(".sri-brief-point");
+  t.assert.deepStrictEqual(
+    [decision, action, odd].map(
+      (point) => point.querySelector(".sri-brief-full").textContent,
+    ),
+    [
+      "Test the second feature on three seeds before anything else.",
+      "Ada · Rerun the sweep with whitened inputs",
+      "Ada said that an odd mark was left as it was written.",
+    ],
+  );
+  await click(odd.querySelector("[data-more]"));
+  t.assert.strictEqual(odd.classList.contains("sri-open"), true);
+  await click(odd.querySelector("[data-more]"));
+  t.assert.strictEqual(odd.classList.contains("sri-open"), false);
+  t.assert.strictEqual(several.querySelector(".sri-brief-full"), null);
+  t.assert.strictEqual(several.querySelector("[data-more]"), null);
+
+  // Every piece of the brief is typed into where it stands, and kept when
+  // it is left: no box opens, and there is nothing to press.
+  t.assert.ok(
+    $$(".sri-brief [data-field]").every(
+      (piece) => piece.getAttribute("contenteditable") === "plaintext-only",
+    ),
+  );
+  t.assert.strictEqual($$(".sri-brief [data-field]").length, 9);
+  const leave = async (piece) => {
+    piece.dispatchEvent(new dom.window.FocusEvent("focusout", {bubbles: true}));
+    await flush();
+  };
+
+  const briefSaves = () => calls("brief-save");
+  // Going in and out without a change sends nothing.
+  await leave(decision.querySelector("[data-field]"));
+  t.assert.deepStrictEqual(briefSaves(), []);
+  decision.querySelector("[data-field]").textContent =
+    "Test the second   feature first";
+  await leave(decision.querySelector("[data-field]"));
+  t.assert.strictEqual(briefSaves().length, 1);
+  t.assert.deepStrictEqual(briefSaves()[0][2].decisions, [
+    {text: "Test the second feature first", from: 2},
+  ]);
+  t.assert.strictEqual(text(".sri-status"), "Brief saved.");
+  // What is left as it was is kept as it was.
+  t.assert.deepStrictEqual(briefSaves()[0][2].discussion, [
+    {topic: "An odd mark", gist: "left as written", from: 1},
+    {topic: "Of no one point", gist: "drawn from several", from: 0},
+  ]);
+  // Enter starts a point under the one the caret is in; typed into, it is
+  // a point of its own, taken from no point of the notes.
+  const pressed = (piece, name) => {
+    const event = new dom.window.KeyboardEvent("keydown", {
+      key: name,
+      bubbles: true,
+      cancelable: true,
+    });
+    piece.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+
+  // (The page was drawn afresh with what was kept, the caret having left.)
+  const first = () => $('[data-part="decisions"] [data-field]');
+  t.assert.strictEqual(first().textContent, "Test the second feature first");
+  t.assert.strictEqual(pressed(first(), "Enter"), true);
+  const added = $$('[data-part="decisions"] .sri-brief-point')[1];
+  t.assert.strictEqual(added.classList.contains("sri-brief-fresh"), true);
+  t.assert.deepStrictEqual(
+    [
+      added.dataset.from,
+      added.querySelector("[data-more]"),
+      added.textContent.trim(),
+    ],
+    ["0", null, ""],
+  );
+  t.assert.strictEqual(
+    document.activeElement,
+    added.querySelector("[data-field]"),
+  );
+  added.querySelector("[data-field]").textContent = "Write it up after";
+  await leave(added.querySelector("[data-field]"));
+  t.assert.deepStrictEqual(briefSaves().at(-1)[2].decisions, [
+    {text: "Test the second feature first", from: 2},
+    {text: "Write it up after", from: 0},
+  ]);
+  // A point emptied of its words is gone; Backspace in an empty point
+  // takes it away at once.
+  added.querySelector("[data-field]").textContent = "";
+  t.assert.strictEqual(
+    pressed(added.querySelector("[data-field]"), "Backspace"),
+    true,
+  );
+  t.assert.strictEqual(added.isConnected, false);
+  await leave(first());
+  t.assert.deepStrictEqual(briefSaves().at(-1)[2].decisions, [
+    {text: "Test the second feature first", from: 2},
+  ]);
+  // What the meeting came to is typed into as well; Enter ends the typing.
+  const gist = $(".sri-brief-gist");
+  gist.textContent = "The second feature comes first.";
+  t.assert.strictEqual(pressed(gist, "Enter"), true);
+  await leave(gist);
+  t.assert.strictEqual(
+    briefSaves().at(-1)[2].inShort,
+    "The second feature comes first.",
+  );
+  // A brief that was changed is the person's: the page says so, and asks
+  // before the model writes another in its place. (The page is not drawn
+  // afresh while the caret is in the brief.)
+  document.activeElement.blur();
+  heard["sri-meetings-changed"]();
+  await flush();
+  t.assert.match(text(".sri-brief-note"), /You changed this brief/v);
+  t.assert.strictEqual(
+    $('[data-act="meeting-brief"]').dataset.confirm,
+    "Your changes go. Write it anew?",
+  );
+  meetingNotes.briefEdited = false;
+
+  // A brief of earlier notes says so, and can be written anew.
+  meetingNotes.briefStale = true;
+  heard["sri-meetings-changed"]();
+  await flush();
+  t.assert.match(
+    text(".sri-brief-note"),
+    /Written from an earlier version of the notes · Write it anew/v,
+  );
+  await click('[data-act="meeting-brief"]');
+  t.assert.match(text(".sri-brief-note"), /Being written anew/v);
+  Object.assign(meetingNotes, {
+    summary: before,
+    brief: null,
+    briefStale: false,
+    briefing: false,
+    briefEdited: false,
+  });
+  await click('[data-act="back"]');
+});
+
 test("a meeting's notes are typed into where they are read", async (t) => {
   await click('.sri-rows [data-act="show-meeting"]');
+  await click('[data-act="meeting-tab"][data-id="notes"]');
   t.assert.strictEqual(text(".sri-title"), "Features of tree tensor networks");
   t.assert.match(
     text(".sri-meeting-choice"),
     /Suggested by the model: Mostly results\./v,
   );
   t.assert.match(
-    text(".sri-meeting-choice"),
+    $('.sri-meeting-choice [data-act="meeting-research"]').title,
     /only that version can be saved or added to SRI/v,
   );
   // Markdown is shown as headings and bold words, not as its marks.
@@ -983,6 +1597,11 @@ test("a meeting's notes are typed into where they are read", async (t) => {
   t.assert.deepStrictEqual(
     $$(".sri-summary-view strong").map((bold) => bold.textContent),
     ["Draft — awaiting review.", "Decisions", "whitened", "sweep"],
+  );
+  // What the notes say about themselves is set small, but stays in them.
+  t.assert.deepStrictEqual(
+    $$(".sri-md-label").map((line) => line.textContent),
+    ["Draft — awaiting review."],
   );
   t.assert.doesNotMatch(text(".sri-summary-view"), /[#>]/v);
   // A table is rows of cells, not rows of bars.
@@ -998,15 +1617,19 @@ test("a meeting's notes are typed into where they are read", async (t) => {
   );
   t.assert.strictEqual($$(".sri-md-head").length, 1);
   t.assert.doesNotMatch(text(".sri-summary-view"), /---|\| Owner/v);
-  t.assert.match(
-    text(".sri-block-bar"),
-    /the model's draft, not reviewed yet/v,
+  // The notes stand without a label of their own, and are not yet
+  // approved: the foot of the page offers that.
+  t.assert.strictEqual($(".sri-block-label"), null);
+  t.assert.strictEqual(text(".sri-notes-where"), "");
+  t.assert.notStrictEqual($(".sri-meeting-foot .sri-approve"), null);
+  // A research meeting says in one line what its shared version leaves
+  // out; the line opens into the passages, and stays open when one of
+  // them is changed.
+  t.assert.strictEqual(
+    text(".sri-censored > summary").trim(),
+    "Censored in the shared version · 1 passage",
   );
-  // A research meeting says what its shared version leaves out.
-  t.assert.match(
-    text(".sri-main"),
-    /Censored in the shared version · 1 passage/v,
-  );
+  t.assert.strictEqual($(".sri-censored").open, false);
   t.assert.match(text(".sri-censored"), /hiring “the offer”/v);
   t.assert.strictEqual($("webview"), null);
 
@@ -1142,11 +1765,15 @@ test("a research meeting is censored, approved and saved on its own page", async
   // The last test left the notes emptied on the page; what is saved shows.
   await click('[data-act="back"]');
   await click('.sri-rows [data-act="show-meeting"]');
+  await click('[data-act="meeting-tab"][data-id="notes"]');
   const id = "records/a/transcripts/1";
   t.assert.strictEqual($('[data-act="meeting-drive"]'), null);
 
   // A passage the model would censor can be kept after all, and removed again.
+  $(".sri-censored").open = true;
+  $(".sri-censored").dispatchEvent(new dom.window.Event("toggle"));
   await click('[data-act="censor-keep"]');
+  t.assert.strictEqual($(".sri-censored").open, true);
   t.assert.deepStrictEqual(calls("censor").at(-1), [
     "censor",
     id,
@@ -1172,7 +1799,7 @@ test("a research meeting is censored, approved and saved on its own page", async
   );
   t.assert.strictEqual(text(".sri-removed"), "removed: hiring");
   t.assert.doesNotMatch(text(".sri-transcript"), /the offer/v);
-  t.assert.match(text(".sri-block-bar"), /as shared/v);
+  t.assert.match(text(".sri-block-bar"), /As shared/v);
   await click('[data-act="transcript-version"][data-id="original"]');
   t.assert.match(text(".sri-transcript"), /talk about the offer before/v);
   t.assert.strictEqual($(".sri-censor-selection"), null);
@@ -1210,7 +1837,7 @@ test("a research meeting is censored, approved and saved on its own page", async
     ["approve", id, meetingCalls.at(-1)[2], "Ada Park"],
   ]);
   t.assert.strictEqual($(".sri-approve"), null);
-  t.assert.match(text(".sri-block-bar"), /approved by Ada Park/v);
+  t.assert.strictEqual(text(".sri-notes-where"), "Approved by Ada Park");
   t.assert.match(text(".sri-status"), /Nothing has been saved anywhere yet/v);
 
   await click('[data-act="meeting-drive"]');
@@ -1233,9 +1860,9 @@ test("a research meeting is censored, approved and saved on its own page", async
     String(papers + 1),
   );
   // The artifact opens from the meeting, and Back returns to the meeting.
-  await click('.sri-meeting-choice [data-act="open-paper"]');
+  await click('.sri-meeting-foot [data-act="open-paper"]');
   t.assert.strictEqual(
-    text(".sri-reader-title"),
+    $(".sri-title-input").value,
     "Features of tree tensor networks, 2026-11-04",
   );
   await click('[data-act="back"]');
@@ -1305,6 +1932,7 @@ test("words are found on the page that is open, without changing it", async (t) 
       row.textContent.includes("Features of tree"),
     ),
   );
+  await click('[data-act="meeting-tab"][data-id="notes"]');
   const notes = $("[data-summary]").cloneNode(true);
   const saved = saves().length;
   t.assert.strictEqual($(".sri-find").hidden, true);
@@ -1371,6 +1999,7 @@ test("words are found on the page that is open, without changing it", async (t) 
       row.textContent.includes("Features of tree"),
     ),
   );
+  await click('[data-act="read-paper"]');
   const reader = $("webview.sri-reader");
   shortcut("f", {metaKey: true});
   fill(".sri-find-input", "tensor");
@@ -1399,71 +2028,92 @@ test("words are found on the page that is open, without changing it", async (t) 
   t.assert.strictEqual(readerAsked.length, 5);
 });
 
-test("an artifact is marked self-made or context, and the list shows either", async (t) => {
+test("artifacts are listed as self-made or context, once one has said which", async (t) => {
   key(".sri-find-input", "Escape");
   await click('.sri-nav-item[data-go="papers"]');
+  // The names in a group, newest first; undefined if the group is not shown.
+  const group = (kind) =>
+    $(`.sri-file-group[data-kind="${kind}"]`) &&
+    $$(`.sri-file-group[data-kind="${kind}"] .sri-row-title`).map(
+      (title) => title.textContent,
+    );
   const row = (title) =>
     $$(".sri-rows .sri-row").find(
       (one) => one.querySelector(".sri-row-title").textContent === title,
     );
   const kindOf = (title) =>
-    row(title).querySelector(".sri-paper-kind")?.textContent;
+    store.read().papers.find((one) => one.title === title).kind;
   // A meeting's notes were written here: self-made from the start.
   const notes = "Features of tree tensor networks, 2026-11-04";
-  t.assert.strictEqual(kindOf(notes), "Self-made");
-  t.assert.doesNotMatch(row(notes).textContent, /Self-made\?/v);
+  t.assert.deepStrictEqual(group("own"), [notes]);
+  t.assert.match(
+    text('.sri-file-group[data-kind="own"] .sri-section-head'),
+    /Self-made 1/v,
+  );
+  t.assert.deepStrictEqual(
+    $$(".sri-file-head span").map((name) => name.textContent),
+    ["", "Name", "Project", "Size", "Added"],
+  );
 
-  // An upload is neither until one says, which the list itself asks.
+  // An upload is neither until one says, which its line asks.
   const before = store.read().papers.length;
   await click('[data-act="upload"]');
   await imported(before + 1);
   const uploaded = "Attention notes";
-  t.assert.strictEqual(kindOf(uploaded), undefined);
-  t.assert.match(row(uploaded).textContent, /Self-made\?\s+Yes\s+No, context/v);
-  await click(row(uploaded).querySelector('[data-act="paper-context"]'));
-  t.assert.strictEqual(kindOf(uploaded), "Context");
-  t.assert.strictEqual(text(".sri-status"), "Marked as context.");
+  t.assert.deepStrictEqual(group("none"), [
+    uploaded,
+    '<img src=x onerror="bad()">',
+  ]);
+  t.assert.match(
+    text('.sri-file-group[data-kind="none"] .sri-section-head'),
+    /Self-made or context\? 2/v,
+  );
   t.assert.strictEqual(
-    store.read().papers.find((one) => one.title === uploaded).kind,
-    "context",
+    row(notes).querySelector('[data-act="paper-own"]'),
+    null,
   );
-  t.assert.doesNotMatch(row(uploaded).textContent, /Self-made\?/v);
+  await click(row(uploaded).querySelector('[data-act="paper-context"]'));
+  t.assert.deepStrictEqual(group("context"), [uploaded]);
+  t.assert.strictEqual(text(".sri-status"), "Marked as context.");
+  t.assert.strictEqual(kindOf(uploaded), "context");
+  await click(
+    row('<img src=x onerror="bad()">').querySelector('[data-act="paper-own"]'),
+  );
+  // With every one said, nothing is left to ask about.
+  t.assert.strictEqual(group("none"), null);
+  t.assert.deepStrictEqual(group("own"), [
+    notes,
+    '<img src=x onerror="bad()">',
+  ]);
 
-  // The list can be narrowed to either kind; each says how many it has.
-  const counted = (kind) =>
-    store.read().papers.filter((one) => kind === "all" || one.kind === kind)
-      .length;
-  t.assert.deepStrictEqual(
-    $$('[data-act="paper-filter"]').map((segment) =>
-      segment.textContent.replaceAll(/\s+/gv, " ").trim(),
-    ),
-    [
-      `All ${counted("all")}`,
-      `Self-made ${counted("own")}`,
-      `Context ${counted("context")}`,
-    ],
-  );
-  await click('[data-act="paper-filter"][data-id="context"]');
-  t.assert.deepStrictEqual(
-    $$(".sri-rows .sri-row-title").map((title) => title.textContent),
-    [uploaded],
-  );
-  await click('[data-act="paper-filter"][data-id="own"]');
-  t.assert.ok(row(notes));
-  t.assert.strictEqual(row(uploaded), undefined);
-  await click('[data-act="paper-filter"][data-id="all"]');
+  // On the artifact's page it is changed, or taken back by saying the same
+  // again, without the page being drawn afresh.
+  await click(row(uploaded).querySelector('[data-act="open-paper"]'));
+  const titleBox = $(".sri-title-input");
+  const pressed = () =>
+    $$(".sri-facts .sri-segment")
+      .filter((segment) => segment.getAttribute("aria-pressed") === "true")
+      .map((segment) => segment.textContent.trim());
+  t.assert.deepStrictEqual(pressed(), ["Context"]);
+  await click('.sri-facts [data-act="paper-own"]');
+  t.assert.strictEqual(kindOf(uploaded), "own");
+  t.assert.deepStrictEqual(pressed(), ["Self-made"]);
+  await click('.sri-facts [data-act="paper-own"]');
+  t.assert.strictEqual(kindOf(uploaded), null);
+  t.assert.deepStrictEqual(pressed(), []);
+  t.assert.strictEqual(text(".sri-status"), "No longer marked.");
+  t.assert.strictEqual($(".sri-title-input"), titleBox);
+  await click('[data-act="back"]');
+  t.assert.deepStrictEqual(group("none"), [uploaded]);
 
-  // It is one of an artifact's details, and can be changed or taken back.
-  await click(row(uploaded).querySelector('[data-act="edit-paper"]'));
-  t.assert.strictEqual($('dialog [name="kind"]').value, "context");
-  $('dialog [name="kind"]').value = "own";
-  await submit("dialog form");
-  t.assert.strictEqual(kindOf(uploaded), "Self-made");
-  await click(row(uploaded).querySelector('[data-act="edit-paper"]'));
-  $('dialog [name="kind"]').value = "";
-  await submit("dialog form");
-  t.assert.strictEqual(kindOf(uploaded), undefined);
-  t.assert.match(row(uploaded).textContent, /Self-made\?/v);
+  // In a project the artifacts are one list, which says the kind of each.
+  await click('.sri-nav-item[data-go="projects"]');
+  await click('[data-act="show-project"]');
+  t.assert.deepStrictEqual(
+    $$(".sri-file-head span").map((name) => name.textContent),
+    ["", "Name", "Kind", "Size", "Added"],
+  );
+  t.assert.strictEqual(text(".sri-file-note"), "Self-made");
 });
 
 test("a Zulip message arrives as a question to look over, in Muse's words where it has any", async (t) => {
@@ -1579,6 +2229,188 @@ test("a Zulip message arrives as a question to look over, in Muse's words where 
   t.assert.strictEqual(value("text"), own.text);
   await click("dialog [data-cancel]");
   t.assert.strictEqual(store.read().questions.length, questions + 1);
+});
+
+test("long notes are folded down to what matters, part by part", async (t) => {
+  // Notes as the model writes them: a title, lines that say what the page
+  // says already, and the four parts.
+  const long = [
+    "> **Draft — awaiting human review. Proposed redactions have not been approved.**",
+    "",
+    "# Features of tree tensor networks",
+    "",
+    "- Date: 2026-11-04 14:00 UTC",
+    "- **Participants:** Ada, Noor",
+    "",
+    "## Decisions",
+    "",
+    "- Test the second feature.",
+    "",
+    "## Action items",
+    "",
+    "| Owner | Task |",
+    "|---|---|",
+    "| Ada | Rerun the sweep |",
+    "| Noor | Write it up |",
+    "",
+    "## Open questions",
+    "",
+    "- Does it survive a different seed?",
+    "- And a different width?",
+    "",
+    "## Discussion",
+    "",
+    "- Ada showed the plots.",
+    "",
+    "AI-written draft from a provisionally redacted transcript. Awaiting review.",
+  ].join("\n");
+  meetingNotes.summary = long;
+  await click('.sri-nav-item[data-go="meetings"]');
+  await click('[data-act="meeting-filter"][data-id="all"]');
+  await click(
+    $$('.sri-rows [data-act="show-meeting"]').find((row) =>
+      row.textContent.includes("Features of tree tensor networks"),
+    ),
+  );
+  // In brief, the long tail is a heading and a count until it is opened,
+  // and the lines under the title are not shown at all.
+  t.assert.deepStrictEqual(
+    $$(".sri-brief-heading").map((heading) =>
+      heading.textContent.replaceAll(/\s+/gv, " ").trim(),
+    ),
+    ["Decisions", "Action items", "Open questions 2", "Discussion 1"],
+  );
+  t.assert.deepStrictEqual(
+    $$("details.sri-brief-part").map((part) => part.open),
+    [false, false],
+  );
+  t.assert.doesNotMatch(text(".sri-brief"), /Date:|Participants|AI-written/v);
+  t.assert.deepStrictEqual(
+    $$("section.sri-brief-part .sri-brief-point").map((point) =>
+      [...point.children].map((piece) => piece.textContent),
+    ),
+    [
+      ["Test the second feature."],
+      ["Ada", "Rerun the sweep", ""],
+      ["Noor", "Write it up", ""],
+    ],
+  );
+  await click('[data-act="meeting-tab"][data-id="notes"]');
+  const headings = () => $$("[data-summary] > .sri-md-heading");
+  const folded = () =>
+    headings()
+      .filter((heading) => heading.dataset.folded === "true")
+      .map((heading) => heading.textContent);
+  const hidden = () =>
+    $$("[data-summary] > .sri-md-folded")
+      .map((line) => line.textContent)
+      .filter(Boolean);
+
+  // Left to themselves, what the page says already and the long tail are
+  // out of sight, and each part says how many lines it holds.
+  const fresh = $("[data-summary]").cloneNode(true);
+  foldSections(fresh, foldedAtFirst);
+  t.assert.deepStrictEqual(
+    [...fresh.querySelectorAll(".sri-md-heading")].map((heading) => [
+      heading.textContent,
+      heading.dataset.folded,
+      heading.dataset.count,
+    ]),
+    [
+      ["Features of tree tensor networks", "true", "2"],
+      ["Decisions", "false", "1"],
+      ["Action items", "false", "2"],
+      ["Open questions", "true", "2"],
+      ["Discussion", "true", "2"],
+    ],
+  );
+  t.assert.deepStrictEqual(
+    [...fresh.querySelectorAll(".sri-md-folded")]
+      .map((line) => line.textContent)
+      .filter(Boolean),
+    [
+      "- Date: 2026-11-04 14:00 UTC",
+      "- Participants: Ada, Noor",
+      "- Does it survive a different seed?",
+      "- And a different width?",
+      "- Ada showed the plots.",
+      "AI-written draft from a provisionally redacted transcript. Awaiting review.",
+    ],
+  );
+  // A title with more under it than such lines is left open.
+  const [, date] = fresh.querySelectorAll(".sri-md-bullet");
+  date.textContent = "The call about the second feature.";
+  foldSections(fresh, foldedAtFirst);
+  t.assert.strictEqual(
+    fresh.querySelector(".sri-md-heading").dataset.folded,
+    "false",
+  );
+
+  // On the page, a part is as the person left it: the lines under this
+  // title were unfolded when words were looked for in these notes earlier.
+  t.assert.deepStrictEqual(folded(), ["Open questions", "Discussion"]);
+  t.assert.strictEqual(
+    $(".sri-md-table").classList.contains("sri-md-folded"),
+    false,
+  );
+
+  // The mark beside a heading unfolds its part, and folds another.
+  const mark = (name) =>
+    headings()
+      .find((heading) => heading.textContent === name)
+      .querySelector("[data-fold]");
+  await click(mark("Open questions"));
+  await click(mark("Decisions"));
+  t.assert.deepStrictEqual(folded(), ["Decisions", "Discussion"]);
+  t.assert.strictEqual(hidden().includes("- And a different width?"), false);
+  t.assert.strictEqual(hidden().includes("- Test the second feature."), true);
+
+  // Nothing is taken out of the notes: typing into a line saves all of
+  // them, folded parts too, and they are folded the same when drawn anew.
+  const sent = saves().length;
+  typeInto(
+    $$(".sri-md-line").find((line) => line.textContent.startsWith("- Does it")),
+    "- Does it survive another seed?",
+  );
+  await leaveNotes();
+  t.assert.strictEqual(saves().length, sent + 1);
+  t.assert.strictEqual(
+    saves().at(-1)[3],
+    long.replace("a different seed?", "another seed?"),
+  );
+  t.assert.deepStrictEqual(folded(), ["Decisions", "Discussion"]);
+
+  // The model can write the notes again, shorter; the notes as they were
+  // are kept and can be put back.
+  t.assert.strictEqual(text('[data-act="meeting-shorten"]').trim(), "Shorten");
+  t.assert.match(
+    $('[data-act="meeting-shorten"]').title,
+    /given the notes only, never the transcript/v,
+  );
+  await click('[data-act="meeting-shorten"]');
+  t.assert.deepStrictEqual(
+    calls("shorten").at(-1).slice(1, 4).toSpliced(1, 1),
+    ["records/a/transcripts/1", false],
+  );
+  t.assert.match(text(".sri-status"), /Shortened\. The notes as they were/v);
+  t.assert.deepStrictEqual(
+    headings().map((heading) => heading.textContent),
+    ["Features of tree tensor networks", "In short", "Discussion"],
+  );
+  t.assert.strictEqual($('[data-act="meeting-shorten"]'), null);
+  await click('[data-act="meeting-longer"]');
+  t.assert.strictEqual(calls("shorten").at(-1)[3], true);
+  t.assert.match(text(".sri-status"), /The longer notes are back/v);
+  t.assert.match(text(".sri-summary-view"), /survive another seed/v);
+  t.assert.strictEqual($('[data-act="meeting-longer"]'), null);
+  t.assert.notStrictEqual($('[data-act="meeting-shorten"]'), null);
+
+  // Finding words unfolds everything, so that they are found wherever
+  // they are.
+  shortcut("f", {metaKey: true});
+  t.assert.deepStrictEqual(folded(), []);
+  t.assert.deepStrictEqual(hidden(), []);
+  key(".sri-find-input", "Escape");
 });
 
 test("Zulip comes back as it was", async (t) => {

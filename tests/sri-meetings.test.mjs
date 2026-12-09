@@ -259,6 +259,8 @@ const meetings = new Meetings({
     events.ready.push(meeting.id);
   },
   now: () => clock,
+  // Briefs are written in the background only where a test is about them.
+  briefs: false,
 });
 const folderOf = (id) =>
   JSON.parse(fs.readFileSync(path.join(data, "state.json"), "utf8"))[id].folder;
@@ -683,6 +685,11 @@ test("a research meeting gets a censored version: passages, transcript, notes", 
       reason: "",
       reviewer: "",
       locked: false,
+      longer: false,
+      brief: null,
+      briefStale: false,
+      briefing: false,
+      briefEdited: false,
       censored: [
         {
           id: 1,
@@ -739,6 +746,319 @@ test("notes are edited as a new version, never over one that was not shown", asy
     meetings.saveNotes("__proto__", "", "x"),
     /Meeting not found/v,
   );
+});
+
+test("notes are shortened by the model from the notes alone, and can be put back", async (t) => {
+  const long = [
+    "# Features call",
+    "",
+    "- Date: 2026-11-04",
+    "",
+    "## Decisions",
+    "",
+    "- Rerun the sweep on Monday, with whitened inputs, on all three seeds, before anything is written up.",
+    "",
+    "## Discussion",
+    "",
+    "- Ada described at length how the second feature appeared on each of the three seeds.",
+    "- Noor asked at length whether the plateau grows with the logarithm of the initialization scale.",
+    "",
+    "AI-written draft from a provisionally redacted transcript. Awaiting review.",
+  ].join("\n");
+  const original = meetings.notes(features);
+  const before = await meetings.saveNotes(features, original.digest, long);
+  t.assert.strictEqual(before.longer, false);
+  asked.length = 0;
+  answers = {
+    shorten: {
+      summary_markdown:
+        "# A title of the model's own\n\n## In short\n\nThe sweep is rerun.\n\n## Discussion\n\n- **Second feature** on three seeds.",
+    },
+  };
+  const shortened = await meetings.shorten(features, before.digest);
+  // The model was given the parts of the notes only: no title, no date,
+  // none of the transcript.
+  t.assert.deepStrictEqual(kinds(), ["shorten"]);
+  t.assert.match(asked[0][1], /^## Decisions\n/v);
+  t.assert.match(asked[0][1], /initialization scale\.$/v);
+  t.assert.doesNotMatch(asked[0][1], /Features call|Date:|AI-written/v);
+  // What stands above the parts, and the line that says who wrote the
+  // notes, are as they were; the parts are the model's.
+  t.assert.strictEqual(
+    shortened.summary,
+    [
+      "# Features call",
+      "",
+      "- Date: 2026-11-04",
+      "",
+      "## In short",
+      "",
+      "The sweep is rerun.",
+      "",
+      "## Discussion",
+      "",
+      "- **Second feature** on three seeds.",
+      "",
+      "AI-written draft from a provisionally redacted transcript. Awaiting review.",
+      "",
+    ].join("\n"),
+  );
+  t.assert.strictEqual(shortened.longer, true);
+  t.assert.notStrictEqual(shortened.digest, before.digest);
+  t.assert.strictEqual(file(features, "summary.longer.md"), `${long}\n`);
+  t.assert.strictEqual(file(features, "summary.edited.md"), shortened.summary);
+
+  // Notes that come back no shorter, or not at all, change nothing.
+  answers = {
+    shorten: {summary_markdown: `## Decisions\n\n${"- More. ".repeat(80)}`},
+  };
+  await t.assert.rejects(
+    meetings.shorten(features, shortened.digest),
+    /no shorter, so these were kept/v,
+  );
+  answers = {shorten: {summary_markdown: "Only a sentence, no parts."}};
+  await t.assert.rejects(
+    meetings.shorten(features, shortened.digest),
+    /missing or wrongly claimed/v,
+  );
+  answers = {
+    shorten: {summary_markdown: "## In short\n\nReviewed by Ada Park."},
+  };
+  await t.assert.rejects(
+    meetings.shorten(features, shortened.digest),
+    /missing or wrongly claimed/v,
+  );
+  await t.assert.rejects(
+    meetings.shorten(features, before.digest),
+    /This version changed/v,
+  );
+  t.assert.strictEqual(meetings.notes(features).summary, shortened.summary);
+
+  // The notes as they were are put back, once.
+  const back = await meetings.longer(features, shortened.digest);
+  t.assert.strictEqual(back.summary, `${long}\n`);
+  t.assert.strictEqual(back.longer, false);
+  t.assert.strictEqual(back.digest, before.digest);
+  t.assert.strictEqual(
+    fs.existsSync(path.join(folderOf(features), "summary.longer.md")),
+    false,
+  );
+  await t.assert.rejects(
+    meetings.longer(features, back.digest),
+    /No longer notes are kept/v,
+  );
+  // The later tests go on from the notes they expect.
+  const again = await meetings.saveNotes(
+    features,
+    back.digest,
+    original.summary,
+  );
+  t.assert.strictEqual(again.digest, original.digest);
+});
+
+test("notes are written in brief by the model, from the notes alone, in the background", async (t) => {
+  const notes = meetings.notes(features);
+  t.assert.deepStrictEqual(
+    [notes.brief, notes.briefStale, notes.briefing],
+    [null, false, false],
+  );
+  const written = {
+    in_short: "The  sweep is **rerun**.",
+    decisions: [{text: "Rerun the sweep", from: 1}],
+    action_items: [
+      {owner: "Ada", task: "Rerun sweep", due: "Monday", from: 1},
+      {owner: "", task: "", due: "", from: 0},
+    ],
+    open_questions: [],
+    discussion: [
+      {topic: "Second feature", gist: "seen on three seeds", from: 2},
+      {topic: "", gist: "nothing", from: 0},
+    ],
+  };
+  asked.length = 0;
+  answers = {brief: written};
+  // The same folder, looked after by an engine that writes briefs.
+  const changed = [];
+  const briefing = new Meetings({
+    home,
+    settingsFile,
+    google,
+    model,
+    addArtifact: () => "",
+    hasArtifact: () => false,
+    changed() {
+      changed.push(briefing.notes(features).brief !== null);
+    },
+    now: () => clock,
+  });
+  // A meeting still to be dealt with is waiting for its brief.
+  t.assert.strictEqual(briefing.notes(features).briefing, true);
+  await briefing.prepareWaiting();
+  // The model was given the parts of the notes only.
+  const mine = asked.filter(([kind]) => kind === "brief");
+  t.assert.ok(mine.length > 0);
+  t.assert.ok(asked.every(([kind]) => kind === "brief"));
+  const given = mine.find(([, text]) => text.includes("Rerun the sweep"))[1];
+  t.assert.match(given, /^## Decisions\n/v);
+  t.assert.doesNotMatch(given, /Features call|AI-written|Draft — awaiting/v);
+  // What it wrote is kept, tidied: on one line, without marks, and without
+  // the items that say nothing.
+  const brief = {
+    inShort: "The sweep is rerun.",
+    decisions: [{text: "Rerun the sweep", from: 1}],
+    actions: [{owner: "Ada", task: "Rerun sweep", due: "Monday", from: 1}],
+    questions: [],
+    discussion: [
+      {topic: "Second feature", gist: "seen on three seeds", from: 2},
+    ],
+  };
+  const now = briefing.notes(features);
+  t.assert.deepStrictEqual(
+    [now.brief, now.briefStale, now.briefing],
+    [brief, false, false],
+  );
+  t.assert.ok(changed.includes(true));
+  const kept = JSON.parse(file(features, "brief.json"));
+  t.assert.deepStrictEqual([kept.summary_sha256.length, kept.way], [64, 2]);
+  // The notes are as they were: a brief is no edit, and no new version.
+  t.assert.strictEqual(now.digest, notes.digest);
+  t.assert.strictEqual(now.summary, notes.summary);
+  // With a brief of these notes nothing more is asked of the model.
+  asked.length = 0;
+  await briefing.prepareWaiting();
+  briefing.notesWithBrief(features);
+  await briefing.prepareWaiting();
+  t.assert.deepStrictEqual(kinds(), []);
+
+  // A brief written in an earlier way is shown until it has been written
+  // anew, which is done by itself.
+  fs.writeFileSync(
+    path.join(folderOf(features), "brief.json"),
+    JSON.stringify({...kept, way: 1}),
+  );
+  t.assert.deepStrictEqual(
+    [briefing.notes(features).brief, briefing.notes(features).briefing],
+    [brief, true],
+  );
+  await briefing.prepareWaiting();
+  t.assert.ok(kinds().includes("brief"));
+  t.assert.strictEqual(JSON.parse(file(features, "brief.json")).way, 2);
+  t.assert.strictEqual(briefing.notes(features).briefing, false);
+  asked.length = 0;
+
+  // Once the notes change, the brief is of earlier notes. It is written
+  // anew by itself only after the notes were left alone for ten minutes,
+  // and at once when the meeting is opened.
+  const edited = await briefing.saveNotes(
+    features,
+    now.digest,
+    now.summary.replace("Rerun the sweep", "Rerun the whole sweep"),
+  );
+  t.assert.deepStrictEqual(
+    [edited.brief, edited.briefStale, edited.briefing],
+    [brief, true, false],
+  );
+  await briefing.prepareWaiting();
+  t.assert.deepStrictEqual(kinds(), []);
+  clock += 11 * 60 * 1000;
+  t.assert.strictEqual(briefing.notes(features).briefing, true);
+  clock -= 11 * 60 * 1000;
+  answers = {brief: {...written, in_short: "The whole sweep is rerun."}};
+  t.assert.strictEqual(briefing.notesWithBrief(features).briefing, true);
+  await briefing.prepareWaiting();
+  const anew = briefing.notes(features);
+  t.assert.deepStrictEqual(
+    [anew.brief.inShort, anew.briefStale, anew.briefing],
+    ["The whole sweep is rerun.", false, false],
+  );
+
+  // A person changes the brief: it is kept tidied, is theirs from then
+  // on, and is no edit of the notes.
+  const theirs = await briefing.saveBrief(features, {
+    ...anew.brief,
+    inShort: "  The whole sweep\nis rerun **now**. ",
+    decisions: [
+      {text: "Rerun the whole sweep", from: 1},
+      {text: " ", from: 0},
+      {text: "Write it up after", from: 0},
+    ],
+  });
+  t.assert.deepStrictEqual(
+    [theirs.brief.inShort, theirs.brief.decisions, theirs.briefEdited],
+    [
+      "The whole sweep is rerun now.",
+      [
+        {text: "Rerun the whole sweep", from: 1},
+        {text: "Write it up after", from: 0},
+      ],
+      true,
+    ],
+  );
+  t.assert.strictEqual(theirs.digest, anew.digest);
+  // It is not written anew by itself: not when the notes change and are
+  // then left alone, not when the meeting is opened.
+  asked.length = 0;
+  const later = await briefing.saveNotes(
+    features,
+    theirs.digest,
+    theirs.summary.replace("Rerun the whole sweep", "Rerun all of the sweep"),
+  );
+  t.assert.deepStrictEqual(
+    [later.briefStale, later.briefEdited, later.briefing],
+    [true, true, false],
+  );
+  clock += 11 * 60 * 1000;
+  await briefing.prepareWaiting();
+  briefing.notesWithBrief(features);
+  await briefing.prepareWaiting();
+  t.assert.deepStrictEqual(kinds(), []);
+  t.assert.strictEqual(
+    briefing.notes(features).brief.inShort,
+    "The whole sweep is rerun now.",
+  );
+  // Only when the person asks for it.
+  t.assert.strictEqual(briefing.notesWithBrief(features, true).briefing, true);
+  await briefing.prepareWaiting();
+  const fresh = briefing.notes(features);
+  t.assert.deepStrictEqual(
+    [fresh.brief.inShort, fresh.briefEdited, fresh.briefStale],
+    ["The whole sweep is rerun.", false, false],
+  );
+  await t.assert.rejects(
+    meetings.saveBrief("nobody", fresh.brief),
+    /Meeting not found/v,
+  );
+  const restored = await briefing.saveNotes(
+    features,
+    later.digest,
+    anew.summary,
+  );
+  t.assert.strictEqual(restored.digest, anew.digest);
+  clock -= 11 * 60 * 1000;
+  briefing.notesWithBrief(features, true);
+  await briefing.prepareWaiting();
+
+  // Notes the model gives no brief of are left with the one they had, and
+  // are not tried again until asked or until they change.
+  const again = await briefing.saveNotes(features, anew.digest, notes.summary);
+  t.assert.strictEqual(again.digest, notes.digest);
+  answers = {brief: {in_short: "Reviewed by Ada Park.", decisions: []}};
+  asked.length = 0;
+  briefing.notesWithBrief(features);
+  await briefing.prepareWaiting();
+  const tried = kinds().length;
+  t.assert.ok(tried > 0);
+  t.assert.strictEqual(briefing.notes(features).briefStale, true);
+  t.assert.strictEqual(briefing.notes(features).briefing, false);
+  briefing.notesWithBrief(features);
+  await briefing.prepareWaiting();
+  t.assert.strictEqual(kinds().length, tried);
+  answers = {brief: written};
+  briefing.notesWithBrief(features, true);
+  await briefing.prepareWaiting();
+  t.assert.deepStrictEqual(briefing.notes(features).brief, brief);
+  t.assert.strictEqual(briefing.notes(features).briefStale, false);
+  answers = {};
 });
 
 test("a passage is kept after all, or more is censored, as the person decides", async (t) => {

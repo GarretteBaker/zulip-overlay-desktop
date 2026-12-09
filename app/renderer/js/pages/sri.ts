@@ -1,7 +1,8 @@
 // SRI: a research workspace beside Zulip, kept on this computer. The page is
-// a command deck: a command line, four panels (Questions, Answers, My projects,
-// Questions, Answers), and a status bar across the top of the window that
-// counts down to one event and to the end of the sprint.
+// a command line over a column of panels (an overview, questions and their
+// answers, meetings, projects, artifacts, events), and a status bar across
+// the top of the window that counts down to the next event and to the end
+// of the sprint.
 //
 // Everything is stored by the main process (app/main/sri-store.ts); this file
 // only draws the library it is handed back after each change. Two looks share
@@ -14,11 +15,13 @@ import process from "node:process";
 import {type Html, html} from "../../../common/html.ts";
 import {
   type SriAction,
+  type SriEvent,
   type SriLibrary,
   type SriMeeting,
-  type SriQuestionDraft,
   type SriProject,
+  type SriQuestionDraft,
   type SriSchedule,
+  artifactsOf,
   emptyLibrary,
   eventText,
   parseThreads,
@@ -26,6 +29,7 @@ import {
   sriDestinations,
   sriVerdicts,
   toDay,
+  upcomingEvents,
 } from "../../../common/sri.ts";
 import {ipcRenderer} from "../typed-ipc-renderer.ts";
 
@@ -37,24 +41,27 @@ import {
   bundleText,
   choices,
   filters,
+  foldSections,
+  foldedAtFirst,
   join,
   none,
   notesState,
   panels,
   plural,
   questionState,
+  readBrief,
   summaryMarkdown,
 } from "./sri-views.ts";
 
 // Artifacts are "papers" inside the code and the library file, from when
 // that was all they were.
 const pages = [
-  ["home", "Command"],
-  ["questions", "Questions"],
-  ["answers", "Answers"],
+  ["home", "Overview"],
+  ["questions", "Questions & answers"],
   ["meetings", "Meetings"],
   ["projects", "My projects"],
   ["papers", "My artifacts"],
+  ["events", "Events"],
 ] as const;
 
 // What the page asks of the window around it.
@@ -72,6 +79,7 @@ type Place = {
   projectId: string | undefined;
   questionId: string | undefined;
   meetingId: string | undefined;
+  eventId: string | undefined;
   reader: View["reader"];
 };
 type Values = Record<string, string>;
@@ -129,9 +137,8 @@ export class SriWorkspace {
   private library: SriLibrary = emptyLibrary();
   private page: Page = "home";
   private projectId: string | undefined;
-  private filter: Filter = "open";
+  private filter: Filter = "all";
   private verdict: View["verdict"] = "all";
-  private paperKind: View["paperKind"] = "all";
   // The question being made from a Zulip message: its dialog, and what its
   // fields were given, so that only untouched ones are filled in again.
   private drafting:
@@ -141,6 +148,7 @@ export class SriWorkspace {
         given: {text: string; detail: string; askedBy: string};
       }
     | undefined;
+
   private commands: Command[] = [];
   private offering = false; // The command line's list is showing
   private queue: Promise<unknown> = Promise.resolve();
@@ -151,14 +159,18 @@ export class SriWorkspace {
 
   private readonly expanded = new Set<string>(); // Questions shown open
   private questionId: string | undefined; // The question whose page is open
-  private reader: View["reader"]; // The artifact being read here
+  private reader: View["reader"]; // The artifact whose page is open
   private editingNotes = false;
+  private eventId: string | undefined; // The event whose page is open
+  // The open event's details, or the open artifact's description, are
+  // being typed.
+  private editingText = false;
   private meetings: View["meetings"]; // The meetings, once read
   private waiting: number | undefined; // Meetings not finished with
   private meetingFilter: View["meetingFilter"] = "waiting";
   private meetingId: string | undefined; // The meeting whose page is open
   private meetingNotes: View["meetingNotes"]; // Its notes, once read
-  private meetingTab: View["meetingTab"] = "notes";
+  private meetingTab: View["meetingTab"] = "brief";
   private meetingTranscript: View["meetingTranscript"];
   private transcriptOriginal = false; // The transcript is shown as said
   private meetingBusy = ""; // What is being done that takes a while
@@ -172,6 +184,9 @@ export class SriWorkspace {
   private summaryShown = "";
   private summaryState = ""; // Whether what was typed is saved, in words
   private readonly digests = new Map<string, string>();
+  // The parts of meetings' notes that the person folded or unfolded, by
+  // meeting and heading; any other part is as foldedAtFirst says.
+  private readonly folds = new Map<string, boolean>();
   private saving: Promise<void> = Promise.resolve();
   // Where "Back" leads: the places looked at before this one, latest last.
   private readonly trail: Place[] = [];
@@ -181,19 +196,30 @@ export class SriWorkspace {
     upload: () => {
       void this.upload();
     },
+    // An artifact's own page, which says what it is.
     "open-paper": (id) => {
+      this.leave();
+      this.reader = {id, url: null};
+      this.page = "artifact";
+      this.notify("");
+      this.render();
+      this.main.scrollTop = 0;
+    },
+    // The artifact itself, shown here if it is of a kind the app can show.
+    "read-paper": (id) => {
       void this.run(async () => {
         const url = await ipcRenderer.invoke("sri-view", id);
-        const title = this.library.papers.find((item) => item.id === id)?.title;
-        if (url === null || title === undefined) {
+        if (url === null) {
           this.library = await ipcRenderer.invoke("sri-open", id);
           this.notify("Opened in its default app.");
-        } else {
-          this.leave();
-          this.reader = {id, title, url};
-          this.page = "artifact";
-          this.render();
+          return;
         }
+
+        this.leave();
+        this.reader = {id, url};
+        this.page = "reading";
+        this.notify("");
+        this.render();
       });
     },
     "open-outside": (id) => {
@@ -215,7 +241,10 @@ export class SriWorkspace {
       );
     },
     "meeting-tab": (id) => {
-      this.meetingTab = id === "transcript" ? "transcript" : "notes";
+      void this.flushSummary();
+      this.meetingTab =
+        (["notes", "transcript"] as const).find((side) => side === id) ??
+        "brief";
       this.render();
       if (
         this.meetingTab === "transcript" &&
@@ -240,6 +269,32 @@ export class SriWorkspace {
       if (this.selected !== "") {
         void this.censor({quote: this.selected});
       }
+    },
+    // Asks for the open meeting's brief to be written (anew).
+    "meeting-brief": () => {
+      const id = this.meetingId;
+      if (id !== undefined) {
+        void this.run(async () => {
+          this.took(id, await ipcRenderer.invoke("sri-meeting-brief", id));
+          this.render();
+        });
+      }
+    },
+    "meeting-shorten": () => {
+      void this.review(
+        "shorten",
+        "Shortened. The notes as they were are kept, and can be put back.",
+        async (id, digest) =>
+          ipcRenderer.invoke("sri-meeting-shorten", id, digest, false),
+      );
+    },
+    "meeting-longer": () => {
+      void this.review(
+        "longer",
+        "The longer notes are back.",
+        async (id, digest) =>
+          ipcRenderer.invoke("sri-meeting-shorten", id, digest, true),
+      );
     },
     "meeting-drive": (id) => {
       void this.publish(id, "drive");
@@ -277,33 +332,44 @@ export class SriWorkspace {
       this.render();
       this.main.querySelector<HTMLElement>(".sri-notes")?.focus();
     },
-    "edit-paper": (id) => {
-      this.paperDialog(id);
-    },
     "paper-own": (id) => {
-      void this.send(
-        {type: "mark-paper", id, kind: "own"},
-        "Marked self-made.",
-      );
+      void this.markPaper(id, "own");
     },
     "paper-context": (id) => {
-      void this.send(
-        {type: "mark-paper", id, kind: "context"},
-        "Marked as context.",
-      );
-    },
-    "paper-filter": (id) => {
-      this.paperKind = id === "own" || id === "context" ? id : "all";
-      this.render();
+      void this.markPaper(id, "context");
     },
     "delete-paper": (id) => {
-      const cited = this.library.answers.some((item) => item.paperId === id);
-      void this.send(
-        {type: "delete-paper", id},
-        cited
-          ? "Artifact removed. Its answer no longer has a paper."
-          : "Artifact removed.",
-      );
+      if (this.page === "artifact") {
+        this.restore(this.trail.pop());
+      }
+
+      void this.send({type: "delete-paper", id}, "Artifact removed.");
+    },
+    "show-event": (id) => {
+      this.navigate("event", id);
+    },
+    "new-event": () => {
+      this.eventDialog();
+    },
+    "edit-event": (id) => {
+      this.eventDialog(this.library.events.find((item) => item.id === id));
+    },
+    "delete-event": (id) => {
+      this.page = "events";
+      void this.send({type: "delete-event", id}, "Event deleted.");
+    },
+    "edit-event-detail": () => {
+      this.editingText = true;
+      this.render();
+      this.main.querySelector<HTMLElement>("[data-event-detail]")?.focus();
+    },
+    "edit-description": () => {
+      this.editingText = true;
+      this.render();
+      this.main.querySelector<HTMLElement>("[data-description]")?.focus();
+    },
+    sprint: () => {
+      this.editSprint();
     },
     "new-project": () => {
       this.projectDialog();
@@ -323,12 +389,8 @@ export class SriWorkspace {
         tasks: project.tasks.filter((task) => task.id !== id),
       }));
     },
-    ask: () => {
-      this.navigate("questions");
-      this.main.querySelector<HTMLElement>(".sri-ask-input")?.focus();
-    },
     filter: (id) => {
-      this.filter = filters.find(([name]) => name === id)?.[0] ?? "open";
+      this.filter = filters.find(([name]) => name === id)?.[0] ?? "all";
       this.render();
     },
     "show-question": (id) => {
@@ -349,9 +411,6 @@ export class SriWorkspace {
     },
     "delete-answer": (id) => {
       void this.send({type: "delete-answer", id}, "Answer removed.");
-    },
-    schedule: () => {
-      this.editSchedule();
     },
     bundle: () => {
       this.bundleDialog();
@@ -393,7 +452,7 @@ export class SriWorkspace {
     this.hooks = hooks;
     root.innerHTML = html`
       <aside class="sri-rail">
-        <div class="sri-rail-head"><span class="sri-rail-name">SRI</span></div>
+        <div class="sri-rail-head"></div>
         <nav class="sri-nav" aria-label="SRI panels"></nav>
         <div class="sri-rail-fill"></div>
         <label class="sri-skin" title="A starship-console look for this page">
@@ -528,9 +587,10 @@ export class SriWorkspace {
     root.addEventListener("mousedown", (event) => {
       if (
         event.target instanceof Element &&
-        event.target.closest(".sri-censor-selection")
+        event.target.closest(".sri-censor-selection, [data-fold]")
       ) {
-        // Pressing the button must not take the selection away.
+        // Pressing the button must not take the selection away, nor the
+        // mark that folds a part of the notes take the caret out of them.
         event.preventDefault();
       }
     });
@@ -539,10 +599,28 @@ export class SriWorkspace {
         return;
       }
 
+      const more = event.target.closest<HTMLElement>("[data-more]");
+      if (more) {
+        // The point of the notes a point of the brief was taken from.
+        more.parentElement?.classList.toggle("sri-open");
+        return;
+      }
+
+      const clamp = event.target.closest<HTMLElement>("[data-clamp]");
+      if (clamp) {
+        // A point of the brief, cut off at the end of its line: shown
+        // whole, or cut off again.
+        clamp.classList.toggle("sri-open");
+        return;
+      }
+
+      const fold = event.target.closest<HTMLElement>("[data-fold]");
       const go = event.target.closest<HTMLElement>("[data-go]");
       const act = event.target.closest<HTMLElement>("[data-act]");
       const command = event.target.closest<HTMLElement>("[data-command]");
-      if (go) {
+      if (fold) {
+        this.toggleFold(fold);
+      } else if (go) {
         const page = pages.find(([name]) => name === go.dataset.go)?.[0];
         this.navigate(page ?? "home");
       } else if (act) {
@@ -562,20 +640,25 @@ export class SriWorkspace {
     });
     root.addEventListener("change", (event) => {
       const {target} = event;
-      if (!(target instanceof HTMLInputElement)) {
+      if (
+        !(target instanceof HTMLInputElement) &&
+        !(target instanceof HTMLSelectElement)
+      ) {
         return;
       }
 
-      if (target.dataset.change === "skin") {
+      const {change, id} = target.dataset;
+      if (change === "skin" && target instanceof HTMLInputElement) {
         this.setSkin(target.checked);
-      } else if (target.dataset.change === "step") {
-        const {id} = target.dataset;
+      } else if (change === "step" && target instanceof HTMLInputElement) {
         const done = target.checked;
         void this.saveProject(this.projectId, (project) => ({
           tasks: project.tasks.map((task) =>
             task.id === id ? {...task, done} : task,
           ),
         }));
+      } else if (id !== undefined && change?.startsWith("paper-")) {
+        void this.changePaper(id, change, target);
       }
     });
     root.addEventListener("input", (event) => {
@@ -597,6 +680,18 @@ export class SriWorkspace {
     root.addEventListener("focusout", (event) => {
       if (
         event.target instanceof Element &&
+        event.target.closest(".sri-brief-terse [data-field]")
+      ) {
+        // Leaving a piece of the brief keeps the brief as it now stands.
+        event.target
+          .closest(".sri-brief-point")
+          ?.classList.remove("sri-brief-fresh");
+        void this.saveBrief();
+        return;
+      }
+
+      if (
+        event.target instanceof Element &&
         event.target.closest("[data-summary]")
       ) {
         // Leaving a meeting's notes saves them. They are drawn afresh, so
@@ -611,6 +706,30 @@ export class SriWorkspace {
           this.render();
         }
 
+        return;
+      }
+
+      if (
+        event.target instanceof HTMLTextAreaElement &&
+        event.target.dataset.eventDetail !== undefined
+      ) {
+        // Leaving an event's details saves them and shows them as text.
+        void this.saveEventDetail(
+          event.target.dataset.eventDetail,
+          event.target.value,
+        );
+        return;
+      }
+
+      if (
+        event.target instanceof HTMLTextAreaElement &&
+        event.target.dataset.description !== undefined
+      ) {
+        // And so does leaving an artifact's description.
+        void this.saveDescription(
+          event.target.dataset.description,
+          event.target.value,
+        );
         return;
       }
 
@@ -711,7 +830,23 @@ export class SriWorkspace {
       }
     });
     this.main.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" || event.key === "Tab") {
+      if (
+        event.target instanceof HTMLElement &&
+        event.target.closest(".sri-brief-terse [data-field]") &&
+        (event.key === "Enter" || event.key === "Backspace")
+      ) {
+        this.briefKey(event, event.target);
+        return;
+      }
+
+      if (
+        event.key === "Enter" &&
+        event.target instanceof HTMLInputElement &&
+        event.target.dataset.change !== undefined
+      ) {
+        // Enter in a box that is saved when left: leave it.
+        event.target.blur();
+      } else if (event.key === "Enter" || event.key === "Tab") {
         this.tableKey(event);
       }
     });
@@ -759,6 +894,7 @@ export class SriWorkspace {
     void this.flushNotes();
     this.closeCommands();
     this.editingNotes = false;
+    this.editingText = false;
     void this.flushSummary();
     // Notes left empty were not saved; what is saved shows again.
     if (this.summaryTyped?.text === "") {
@@ -770,6 +906,7 @@ export class SriWorkspace {
       projectId: this.projectId,
       questionId: this.questionId,
       meetingId: this.meetingId,
+      eventId: this.eventId,
       reader: this.reader,
     });
     if (this.trail.length > 50) {
@@ -815,7 +952,7 @@ export class SriWorkspace {
     return (
       active !== null &&
       this.main.contains(active) &&
-      active.closest("[data-summary]") !== null
+      active.closest("[data-summary], .sri-brief-terse") !== null
     );
   }
 
@@ -860,6 +997,11 @@ export class SriWorkspace {
         driveUrl: null,
         sriUrl: null,
         artifactId: null,
+        longer: false,
+        brief: null,
+        briefStale: false,
+        briefing: false,
+        briefEdited: false,
       });
     }
 
@@ -1169,6 +1311,161 @@ export class SriWorkspace {
     }
   }
 
+  // Keeps the brief as it stands on the page, if typing changed it.
+  private async saveBrief(): Promise<void> {
+    const id = this.meetingId;
+    const shown = this.main.querySelector(":scope > .sri-brief-terse");
+    const before = this.meetingNotes?.brief;
+    if (id === undefined || !shown || !before) {
+      return;
+    }
+
+    const brief = readBrief(shown);
+    if (JSON.stringify(brief) === JSON.stringify(before)) {
+      return;
+    }
+
+    try {
+      this.took(
+        id,
+        await ipcRenderer.invoke("sri-meeting-brief-save", id, brief),
+      );
+      this.notify("Brief saved.");
+    } catch (error) {
+      this.notify(reason(error), true);
+      return;
+    }
+
+    // The page must show what was kept, or the next change would be read
+    // off a page that lacks this one: it may have been drawn afresh, from
+    // what was known before, while the brief was on its way. It is not
+    // drawn under a caret that is still in the brief, where the page is
+    // the later of the two; nor under one in some other box, unless the
+    // page is behind.
+    const now = this.main.querySelector(":scope > .sri-brief-terse");
+    const behind =
+      now !== null &&
+      JSON.stringify(readBrief(now)) !==
+        JSON.stringify(this.meetingNotes?.brief);
+    if (
+      this.meetingId === id &&
+      !this.typingNotes() &&
+      (behind || !this.main.contains(document.activeElement))
+    ) {
+      this.render();
+    }
+  }
+
+  // Enter in a point of the brief starts a point under it, and in what
+  // the meeting came to it ends the typing; Backspace in a point with
+  // nothing in it takes the point away.
+  private briefKey(event: KeyboardEvent, piece: HTMLElement): void {
+    const row = piece.closest<HTMLElement>(".sri-brief-point");
+    if (event.key === "Enter") {
+      event.preventDefault();
+      if (!row) {
+        piece.blur();
+        return;
+      }
+
+      const next = row.cloneNode(true);
+      if (next instanceof HTMLElement) {
+        next.dataset.from = "0";
+        next.classList.remove("sri-open");
+        for (const part of next.querySelectorAll(
+          ":scope > :not([data-field])",
+        )) {
+          part.remove();
+        }
+
+        for (const part of next.querySelectorAll(":scope > [data-field]")) {
+          part.textContent = "";
+        }
+
+        // A point without words is not shown; this one is, until it is
+        // left, or the caret could not be put in it.
+        next.classList.add("sri-brief-fresh");
+        row.after(next);
+        next.querySelector<HTMLElement>(":scope > [data-field]")?.focus();
+      }
+
+      return;
+    }
+
+    const empty =
+      row !== null &&
+      [...row.querySelectorAll(":scope > [data-field]")].every(
+        (one) => (one.textContent ?? "").trim() === "",
+      );
+    if (row && empty) {
+      event.preventDefault();
+      const before = row.previousElementSibling;
+      row.remove();
+      const last = before
+        ? [
+            ...before.querySelectorAll<HTMLElement>(":scope > [data-field]"),
+          ].findLast((one) => (one.textContent ?? "") !== "")
+        : undefined;
+      if (last) {
+        last.focus();
+        document.getSelection()?.selectAllChildren(last);
+        document.getSelection()?.collapseToEnd();
+      } else {
+        void this.saveBrief();
+      }
+    }
+  }
+
+  // The name a part of a meeting's notes is remembered under.
+  private foldName(part: {title: string; isTitle: boolean}): string {
+    return `${this.meetingId}\n${part.isTitle ? "" : part.title.trim().toLowerCase()}`;
+  }
+
+  // Folds the open meeting's notes as the person left them, where they
+  // stand: nothing is drawn afresh, so typing is not disturbed.
+  private foldNotes(): void {
+    const shown = this.main.querySelector("[data-summary]");
+    if (shown) {
+      foldSections(
+        shown,
+        (part) => this.folds.get(this.foldName(part)) ?? foldedAtFirst(part),
+      );
+    }
+  }
+
+  // The mark beside a heading of the notes was clicked.
+  private toggleFold(mark: HTMLElement): void {
+    const heading = mark.parentElement;
+    if (heading) {
+      this.folds.set(
+        this.foldName({
+          title: heading.textContent ?? "",
+          isTitle: heading.dataset.part === "title",
+        }),
+        heading.dataset.folded !== "true",
+      );
+      this.foldNotes();
+    }
+  }
+
+  // Unfolds every part of the open meeting's notes, for words to be found
+  // in them.
+  private unfoldNotes(): void {
+    for (const heading of this.main.querySelectorAll<HTMLElement>(
+      ":scope [data-summary] > .sri-md-heading",
+    )) {
+      this.folds.set(
+        this.foldName({
+          title: heading.textContent ?? "",
+          isTitle: heading.dataset.part === "title",
+        }),
+        false,
+      );
+    }
+
+    this.foldNotes();
+  }
+
   // Says beside "Notes" whether what was typed is saved, and where the
   // notes now stand, without drawing the page under the person typing.
   private noteSaved(state: string): void {
@@ -1183,6 +1480,7 @@ export class SriWorkspace {
 
   // The count beside "Meetings", put in place without drawing the page.
   private async countMeetings(): Promise<void> {
+    const before = this.waiting;
     try {
       this.waiting =
         (await ipcRenderer.invoke("sri-meetings-waiting")) ?? undefined;
@@ -1196,6 +1494,11 @@ export class SriWorkspace {
     if (count) {
       count.textContent = String(this.waiting ?? "");
     }
+
+    // The overview says how many meetings wait; draw it with the new count.
+    if (this.page === "home" && this.waiting !== before) {
+      this.render();
+    }
   }
 
   private navigate(page: Page, id?: string): void {
@@ -1206,7 +1509,7 @@ export class SriWorkspace {
       this.meetingId = id;
       this.meetingNotes = undefined;
       this.meetingTranscript = undefined;
-      this.meetingTab = "notes";
+      this.meetingTab = "brief";
       this.transcriptOriginal = false;
       this.selected = "";
       this.summaryState = "";
@@ -1218,6 +1521,8 @@ export class SriWorkspace {
       void this.run(async () => this.apply({type: "visit-project", id}));
     } else if (page === "question") {
       this.questionId = id;
+    } else if (page === "event") {
+      this.eventId = id;
     }
 
     this.page = page;
@@ -1226,16 +1531,22 @@ export class SriWorkspace {
     this.main.scrollTop = 0;
   }
 
-  private back(): void {
-    const place = this.trail.pop();
+  // Makes a place looked at earlier the one in view, without drawing it.
+  private restore(place: Place | undefined): void {
     void this.flushNotes();
     this.editingNotes = false;
+    this.editingText = false;
     void this.flushSummary();
     this.page = place?.page ?? "home";
     this.projectId = place?.projectId ?? this.projectId;
     this.questionId = place?.questionId;
     this.meetingId = place?.meetingId ?? this.meetingId;
+    this.eventId = place?.eventId ?? this.eventId;
     this.reader = place?.reader;
+  }
+
+  private back(): void {
+    this.restore(this.trail.pop());
     this.notify("");
     this.render();
   }
@@ -1307,7 +1618,7 @@ export class SriWorkspace {
     const projectId = this.page === "project" ? (this.projectId ?? null) : null;
     if (this.page !== "project") {
       this.page = "questions";
-      this.filter = this.filter === "answered" ? "open" : this.filter;
+      this.showNewQuestions();
     }
 
     await this.send(
@@ -1317,12 +1628,20 @@ export class SriWorkspace {
     this.main.querySelector<HTMLElement>(".sri-ask-input")?.focus();
   }
 
+  // A question just added is neither sent nor answered: list those that
+  // are not, if the list shows only ones that are.
+  private showNewQuestions(): void {
+    if (this.filter === "sent" || this.filter === "answered") {
+      this.filter = "all";
+    }
+  }
+
   private async upload(paths: string[] = []): Promise<void> {
     const projectId = this.page === "project" ? (this.projectId ?? null) : null;
     await this.run(async () => {
-      const before = this.library.papers.length;
+      const before = artifactsOf(this.library).length;
       this.library = await ipcRenderer.invoke("sri-import", paths, projectId);
-      const added = this.library.papers.length - before;
+      const added = artifactsOf(this.library).length - before;
       if (added > 0 && this.page !== "project") {
         this.page = "papers";
       }
@@ -1438,8 +1757,10 @@ export class SriWorkspace {
       this.summaryShown = summaryMarkdown(summary);
     }
 
+    this.foldNotes();
+
     this.root.dataset.page = this.page;
-    this.main.classList.toggle("sri-main-reader", this.page === "artifact");
+    this.main.classList.toggle("sri-main-reader", this.page === "reading");
 
     // Text that must survive exactly as typed is put in after the markup.
     for (const box of this.main.querySelectorAll<HTMLTextAreaElement>(
@@ -1452,22 +1773,50 @@ export class SriWorkspace {
           : (this.project()?.notes ?? "");
     }
 
-    // The panel a page belongs to, for marking it in the column of panels.
+    for (const box of this.main.querySelectorAll<HTMLTextAreaElement>(
+      "[data-description]",
+    )) {
+      box.value =
+        this.library.papers.find((item) => item.id === box.dataset.description)
+          ?.description ?? "";
+    }
+
+    for (const box of this.main.querySelectorAll<HTMLTextAreaElement>(
+      "[data-event-detail]",
+    )) {
+      box.value =
+        this.library.events.find((item) => item.id === box.dataset.eventDetail)
+          ?.detail ?? "";
+    }
+
+    this.renderNav();
+    this.root.querySelector(".sri-drop-overlay")!.textContent =
+      `Drop files to add them to ${
+        this.page === "project" ? "this project" : "My artifacts"
+      }`;
+  }
+
+  // The column of panels, with what each holds.
+  private renderNav(): void {
+    // The panel a page belongs to, for marking it in the column.
     const owners: Partial<Record<Page, string>> = {
       project: "projects",
       question: "questions",
       artifact: "papers",
+      reading: "papers",
       meeting: "meetings",
+      event: "events",
     };
     const current = owners[this.page] ?? this.page;
-    const {papers, projects, questions, answers} = this.library;
+    const {projects, questions, events} = this.library;
+    const papers = artifactsOf(this.library);
     const counts: Record<string, number | string> = {
       home: "",
       papers: papers.length,
       projects: projects.length,
       questions: questions.length,
-      answers: answers.length,
       meetings: this.waiting ?? "",
+      events: upcomingEvents(events, toDay(new Date())).length,
     };
     const focused =
       document.activeElement instanceof HTMLElement &&
@@ -1492,11 +1841,6 @@ export class SriWorkspace {
         .find((item) => item.dataset.go === focused)
         ?.focus();
     }
-
-    this.root.querySelector(".sri-drop-overlay")!.textContent =
-      `Drop files to add them to ${
-        this.page === "project" ? "this project" : "My artifacts"
-      }`;
   }
 
   private view(): View {
@@ -1510,7 +1854,9 @@ export class SriWorkspace {
       questionId: this.questionId,
       reader: this.reader,
       editingNotes: this.editingNotes,
-      paperKind: this.paperKind,
+      eventId: this.eventId,
+      editingText: this.editingText,
+      waiting: this.waiting,
       meetings: this.meetings,
       meetingFilter: this.meetingFilter,
       meetingId: this.meetingId,
@@ -1536,7 +1882,8 @@ export class SriWorkspace {
     const typed = this.command.value.trim();
     const words = typed.toLowerCase().split(/\s+/v).filter(Boolean);
     const consoleOn = document.body.classList.contains("sri-console");
-    const {papers, projects, questions} = this.library;
+    const {projects, questions, events} = this.library;
+    const papers = artifactsOf(this.library);
     const offered: Command[] = [
       ...pages.map(([page, label]) => ({
         title: label,
@@ -1561,7 +1908,7 @@ export class SriWorkspace {
       },
       {
         title: "Ask a question",
-        detail: "Go to Questions",
+        detail: "Go to Questions & answers",
         run: () => {
           this.navigate("questions");
           this.main.querySelector<HTMLElement>(".sri-ask-input")?.focus();
@@ -1575,10 +1922,17 @@ export class SriWorkspace {
         },
       },
       {
-        title: "Edit schedule",
-        detail: "Event and sprint dates",
+        title: "New event",
+        detail: "A retreat, a deadline, a talk",
         run: () => {
-          this.editSchedule();
+          this.eventDialog();
+        },
+      },
+      {
+        title: "Edit sprint",
+        detail: "Its name and dates",
+        run: () => {
+          this.editSprint();
         },
       },
       {
@@ -1607,6 +1961,13 @@ export class SriWorkspace {
         detail: "Question",
         run: () => {
           this.navigate("question", item.id);
+        },
+      })),
+      ...events.map((item) => ({
+        title: item.label,
+        detail: "Event",
+        run: () => {
+          this.navigate("event", item.id);
         },
       })),
     ]
@@ -1798,69 +2159,131 @@ export class SriWorkspace {
     });
   }
 
-  private paperDialog(id: string): void {
+  // Says whether an artifact is self-made or context. Saying again what it
+  // already is takes that back.
+  private async markPaper(id: string, kind: "own" | "context"): Promise<void> {
     const paper = this.library.papers.find((item) => item.id === id);
     if (!paper) {
       return;
     }
 
-    this.showDialog({
-      title: "Paper details",
-      submit: "Save",
-      body: html`
-        <label class="sri-field"
-          >Title <input class="sri-input" name="title" required maxlength="240"
-        /></label>
-        <label class="sri-field"
-          >Tags, separated by commas
-          <input
-            class="sri-input"
-            name="tags"
-            placeholder="alignment, interpretability, to read"
-        /></label>
-        <div class="sri-field-pair">
-          <label class="sri-field"
-            >Self-made or context
-            <select class="sri-select" name="kind">
-              <option value="">Not said</option>
-              <option value="own">Self-made</option>
-              <option value="context">Context: someone else's work</option>
-            </select>
-          </label>
-          <label class="sri-field"
-            >Project
-            <select class="sri-select" name="projectId">
-              ${this.projectOptions()}
-            </select>
-          </label>
-        </div>
-      `,
-      values: {
-        title: paper.title,
-        tags: paper.tags.join(", "),
-        projectId: paper.projectId ?? "",
-        kind: paper.kind ?? "",
+    const next = paper.kind === kind ? null : kind;
+    await this.changeArtifact(
+      {type: "mark-paper", id, kind: next},
+      next === null
+        ? "No longer marked."
+        : next === "own"
+          ? "Marked self-made."
+          : "Marked as context.",
+    );
+  }
+
+  // A box on an artifact's page was changed: its name, project or tags.
+  private async changePaper(
+    id: string,
+    change: string,
+    box: HTMLInputElement | HTMLSelectElement,
+  ): Promise<void> {
+    const paper = this.library.papers.find((item) => item.id === id);
+    if (!paper) {
+      return;
+    }
+
+    const {title, tags, projectId} = paper;
+    const value = box.value.trim();
+    if (change === "paper-title" && value === "") {
+      box.value = title; // A name cannot be empty; the old one stays.
+      return;
+    }
+
+    await this.changeArtifact(
+      {
+        type: "save-paper",
+        id,
+        title: change === "paper-title" ? value : title,
+        tags:
+          change === "paper-tags"
+            ? [
+                ...new Set(
+                  value
+                    .split(",")
+                    .map((tag) => tag.trim())
+                    .filter(Boolean),
+                ),
+              ]
+            : tags,
+        projectId:
+          change === "paper-project"
+            ? value === ""
+              ? null
+              : value
+            : projectId,
       },
-      onSubmit: async (data) => {
-        const projectId = field(data, "projectId");
-        const kind = field(data, "kind");
-        await this.apply({
-          type: "save-paper",
-          id,
-          title: field(data, "title"),
-          tags: [
-            ...new Set(
-              field(data, "tags")
-                .split(",")
-                .map((tag) => tag.trim())
-                .filter(Boolean),
-            ),
-          ],
-          projectId: projectId === "" ? null : projectId,
-          kind: kind === "own" || kind === "context" ? kind : null,
-        });
-      },
+      "Saved.",
+    );
+  }
+
+  // A change to an artifact. On its own page the page is left as it is,
+  // because drawing it afresh would take the caret out of the box that was
+  // clicked into next; only what the change shows itself in is brought up
+  // to date.
+  private async changeArtifact(
+    action: SriAction,
+    message: string,
+  ): Promise<void> {
+    if (this.page !== "artifact") {
+      await this.send(action, message);
+      return;
+    }
+
+    await this.run(async () => {
+      await this.apply(action);
+      const paper = this.library.papers.find(
+        (item) => item.id === this.reader?.id,
+      );
+      for (const button of this.main.querySelectorAll<HTMLElement>(
+        ":scope .sri-facts .sri-segment",
+      )) {
+        button.setAttribute(
+          "aria-pressed",
+          String(button.dataset.act === `paper-${paper?.kind}`),
+        );
+      }
+
+      this.renderNav();
+      this.hooks.onChange();
+      this.notify(message);
     });
+  }
+
+  private async saveDescription(id: string, text: string): Promise<void> {
+    const paper = this.library.papers.find((item) => item.id === id);
+    this.editingText = false;
+    if (!paper || paper.description === text) {
+      this.render();
+      return;
+    }
+
+    const {title, tags, projectId} = paper;
+    await this.send(
+      {type: "save-paper", id, title, tags, projectId, description: text},
+      "Saved.",
+    );
+  }
+
+  private async saveEventDetail(id: string, detail: string): Promise<void> {
+    const event = this.library.events.find((item) => item.id === id);
+    this.editingText = false;
+    if (!event || event.detail === detail) {
+      this.render();
+      return;
+    }
+
+    const {label, date, end, place} = event;
+    await this.send(
+      {type: "save-event", id, label, date, end, place, detail},
+      "Saved.",
+    );
   }
 
   private questionDialog(id: string): void {
@@ -1945,7 +2368,7 @@ export class SriWorkspace {
       return;
     }
 
-    this.showDialog({
+    const dialog = this.showDialog({
       title: answer ? "Edit answer" : "Post an answer",
       submit: answer ? "Save" : "Post",
       body: html`
@@ -1987,18 +2410,19 @@ export class SriWorkspace {
             </select>
           </label>
         </div>
-        <label class="sri-field"
-          >Artifact that holds it in full
-          <select class="sri-select" name="paperId">
-            <option value="">No artifact</option>
-            ${join(
-              this.library.papers.map(
-                (paper) =>
-                  html`<option value="${paper.id}">${paper.title}</option>`,
-              ),
-            )}
-          </select>
-        </label>
+        <div class="sri-field">
+          File that holds it in full
+          <div class="sri-attach">
+            <span class="sri-attach-name"></span>
+            <button type="button" class="sri-button sri-small" data-attach>
+              Attach a file…
+            </button>
+            <button type="button" class="sri-link" data-detach>
+              Remove it
+            </button>
+          </div>
+          <input type="hidden" name="paperId" />
+        </div>
       `,
       // A new answer is, unless said otherwise, from whoever got the
       // question.
@@ -2026,6 +2450,42 @@ export class SriWorkspace {
         );
       },
     });
+    // The answer's own file. One attached here is copied into the library
+    // at once and becomes the answer's when the answer is saved; it is no
+    // artifact, before or after.
+    const input = dialog.querySelector<HTMLInputElement>('[name="paperId"]')!;
+    const detach = dialog.querySelector<HTMLElement>("[data-detach]")!;
+    const show = (): void => {
+      const paper = this.library.papers.find((item) => item.id === input.value);
+      dialog.querySelector(".sri-attach-name")!.textContent =
+        paper?.title ?? "No file";
+      detach.hidden = paper === undefined;
+    };
+
+    dialog.querySelector("[data-attach]")!.addEventListener("click", () => {
+      const before = new Set(this.library.papers.map((item) => item.id));
+      void this.enqueue(async () => {
+        this.library = await ipcRenderer.invoke("sri-import", [], null, true);
+      })
+        .then(() => {
+          const added = this.library.papers.find(
+            (item) => !before.has(item.id),
+          );
+          if (added) {
+            input.value = added.id;
+            show();
+          }
+        })
+        .catch((error: unknown) => {
+          dialog.querySelector(".sri-dialog-error")!.textContent =
+            reason(error);
+        });
+    });
+    detach.addEventListener("click", () => {
+      input.value = "";
+      show();
+    });
+    show();
   }
 
   // Open questions go out in a bundle: pick them and who gets them, copy
@@ -2108,10 +2568,78 @@ export class SriWorkspace {
     });
   }
 
+  // A new event, or one whose name, days or place are changed. What else
+  // there is to say about it is typed on its page.
+  private eventDialog(event?: SriEvent): void {
+    this.showDialog({
+      title: event ? "Edit event" : "New event",
+      submit: event ? "Save" : "Add event",
+      body: html`
+        <label class="sri-field"
+          >Name
+          <input
+            class="sri-input"
+            name="label"
+            required
+            maxlength="80"
+            placeholder="Group retreat"
+            autofocus
+        /></label>
+        <div class="sri-field-pair">
+          <label class="sri-field"
+            >Starts <input class="sri-input" name="date" type="date" required
+          /></label>
+          <label class="sri-field"
+            >Ends, if it runs over several days
+            <input class="sri-input" name="end" type="date"
+          /></label>
+        </div>
+        <label class="sri-field"
+          >Where
+          <input
+            class="sri-input"
+            name="place"
+            maxlength="200"
+            placeholder="A place, or a link to a call"
+        /></label>
+      `,
+      values: {
+        label: event?.label ?? "",
+        date: event?.date ?? "",
+        end: event?.end ?? "",
+        place: event?.place ?? "",
+      },
+      onSubmit: async (data) => {
+        const date = field(data, "date");
+        const end = field(data, "end");
+        if (end !== "" && end < date) {
+          throw new Error("The event must end on or after the day it starts.");
+        }
+
+        await this.apply({
+          type: "save-event",
+          id: event?.id ?? null,
+          label: field(data, "label"),
+          date,
+          end: end === "" || end === date ? null : end,
+          place: field(data, "place"),
+          detail:
+            this.library.events.find((item) => item.id === event?.id)?.detail ??
+            "",
+        });
+        if (!event) {
+          this.leave();
+          this.eventId = this.library.events.at(-1)!.id;
+          this.page = "event";
+        }
+      },
+    });
+  }
+
   // ---------------------------------------------- what the top bar uses
 
-  get schedule(): SriSchedule | null {
-    return this.library.schedule;
+  get calendar(): {schedule: SriSchedule | null; events: SriEvent[]} {
+    return {schedule: this.library.schedule, events: this.library.events};
   }
 
   async load(): Promise<void> {
@@ -2217,7 +2745,7 @@ export class SriWorkspace {
           askedBy: field(data, "askedBy"),
           threads: parseThreads(draft.thread),
         });
-        this.filter = "open";
+        this.showNewQuestions();
         this.notify("Question added.");
       },
     });
@@ -2232,6 +2760,8 @@ export class SriWorkspace {
   // "previous" go from match to match. True if that did anything.
   find(step: "open" | "next" | "previous" = "open"): boolean {
     if (step === "open") {
+      // Words in a folded part of a meeting's notes are found too.
+      this.unfoldNotes();
       this.finder.show();
     } else if (this.finder.open) {
       this.finder.step(step === "next" ? 1 : -1);
@@ -2249,68 +2779,48 @@ export class SriWorkspace {
     this.finder.found(matches, at);
   }
 
-  dismissEvent(): void {
-    void this.send({type: "dismiss-event"});
+  dismissEvent(id: string): void {
+    void this.send({type: "dismiss-event", id});
   }
 
-  editSchedule(): void {
-    const {event, sprint} = this.library.schedule ?? {};
+  // Shows an event's page.
+  showEvent(id: string): void {
+    this.navigate("event", id);
+  }
+
+  editSprint(): void {
+    const sprint = this.library.schedule?.sprint;
     this.showDialog({
-      title: "Schedule",
+      title: "Sprint",
       submit: "Save",
       body: html`
         <p class="sri-dialog-note">
-          Shown in the bar across the top of the window. Leave a name empty to
+          Shown in the bar across the top of the window. Leave the name empty to
           show nothing.
         </p>
-        <fieldset class="sri-fieldset">
-          <legend class="sri-legend">Event</legend>
+        <label class="sri-field"
+          >Name, as it reads in “days left until the end of …”
+          <input
+            class="sri-input"
+            name="sprintLabel"
+            maxlength="80"
+            placeholder="the sprint"
+        /></label>
+        <div class="sri-field-pair">
           <label class="sri-field"
-            >Name
-            <input
-              class="sri-input"
-              name="eventLabel"
-              maxlength="80"
-              placeholder="Group retreat"
+            >Starts <input class="sri-input" name="sprintStart" type="date"
           /></label>
           <label class="sri-field"
-            >Date <input class="sri-input" name="eventDate" type="date"
+            >Ends <input class="sri-input" name="sprintEnd" type="date"
           /></label>
-        </fieldset>
-        <fieldset class="sri-fieldset">
-          <legend class="sri-legend">Sprint</legend>
-          <label class="sri-field"
-            >Name, as it reads in “days left until the end of …”
-            <input
-              class="sri-input"
-              name="sprintLabel"
-              maxlength="80"
-              placeholder="the sprint"
-          /></label>
-          <div class="sri-field-pair">
-            <label class="sri-field"
-              >Starts <input class="sri-input" name="sprintStart" type="date"
-            /></label>
-            <label class="sri-field"
-              >Ends <input class="sri-input" name="sprintEnd" type="date"
-            /></label>
-          </div>
-        </fieldset>
+        </div>
       `,
       values: {
-        eventLabel: event?.label ?? "",
-        eventDate: event?.date ?? "",
         sprintLabel: sprint?.label ?? "",
         sprintStart: sprint?.start ?? "",
         sprintEnd: sprint?.end ?? "",
       },
       onSubmit: async (data) => {
-        const eventLabel = field(data, "eventLabel");
-        const eventDate = field(data, "eventDate");
-        if (eventLabel !== "" && eventDate === "") {
-          throw new Error("Give the event a date.");
-        }
-
         const sprintLabel = field(data, "sprintLabel");
         const start = field(data, "sprintStart");
         const end = field(data, "sprintEnd");
@@ -2323,9 +2833,7 @@ export class SriWorkspace {
         }
 
         await this.apply({
-          type: "save-schedule",
-          event:
-            eventLabel === "" ? null : {label: eventLabel, date: eventDate},
+          type: "save-sprint",
           sprint: sprintLabel === "" ? null : {label: sprintLabel, start, end},
         });
       },
@@ -2361,25 +2869,35 @@ export function mountSri(
   root.hidden = true;
   root.setAttribute("aria-label", "SRI research workspace");
 
-  const drawStatus = (schedule: SriSchedule | null): void => {
+  // The nearest event whose notice was not closed, and the sprint.
+  const drawStatus = ({
+    schedule,
+    events,
+  }: {
+    schedule: SriSchedule | null;
+    events: SriEvent[];
+  }): void => {
     const today = toDay(new Date());
-    const event = schedule?.dismissed ? undefined : eventText(schedule, today);
+    const next = upcomingEvents(events, today).find((item) => !item.dismissed);
+    const event = eventText(next, today);
     const sprint = sprintStatus(schedule, today);
     status.innerHTML = html`
       ${
-        event === undefined
+        next === undefined || event === undefined
           ? none
           : html`<div class="app-notice" role="status">
               <button
                 class="app-notice-text"
-                data-bar="schedule"
-                title="Edit the schedule"
+                data-bar="event"
+                data-id="${next.id}"
+                title="Show what is known about it"
               >
                 ${event}
               </button>
               <button
                 class="app-notice-close"
                 data-bar="dismiss"
+                data-id="${next.id}"
                 aria-label="Dismiss this notice"
                 title="Dismiss"
               >
@@ -2391,8 +2909,8 @@ export function mountSri(
         sprint
           ? html`<button
               class="app-sprint"
-              data-bar="schedule"
-              title="Edit the schedule"
+              data-bar="sprint"
+              title="Edit the sprint"
             >
               <span class="app-sprint-track"
                 ><span
@@ -2412,7 +2930,7 @@ export function mountSri(
   let showing = false; // SRI is the side on screen
   const workspace = new SriWorkspace(root, {
     onChange() {
-      drawStatus(workspace.schedule);
+      drawStatus(workspace.calendar);
     },
     // A conversation is shown on the Zulip side, so go there with it.
     async openThread(url) {
@@ -2458,10 +2976,13 @@ export function mountSri(
     if (tab) {
       show(tab.dataset.workspace === "sri");
     } else if (action?.dataset.bar === "dismiss") {
-      workspace.dismissEvent();
+      workspace.dismissEvent(action.dataset.id ?? "");
+    } else if (action?.dataset.bar === "event") {
+      show(true);
+      workspace.showEvent(action.dataset.id ?? "");
     } else if (action) {
       show(true);
-      workspace.editSchedule();
+      workspace.editSprint();
     }
   });
   document.addEventListener("keydown", (event) => {
@@ -2507,7 +3028,7 @@ export function mountSri(
   const view = document.defaultView;
   if (view) {
     view.addEventListener("focus", () => {
-      drawStatus(workspace.schedule);
+      drawStatus(workspace.calendar);
     });
   }
 

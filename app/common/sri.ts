@@ -15,6 +15,10 @@ export const sriPaperKinds = {
 } as const;
 const paperKind = z.enum(["own", "context"]).nullable();
 
+// The kinds of file the app can show in its own window; any other opens in
+// whatever program the system uses for it.
+export const sriViewable = [".pdf", ".png", ".jpg", ".jpeg", ".txt", ".md"];
+
 export const sriPaperSchema = z.object({
   id: z.uuid(),
   title,
@@ -25,6 +29,11 @@ export const sriPaperSchema = z.object({
   createdAt: z.string(),
   openedAt: z.string().nullable(),
   kind: paperKind.default(null), // Added later: older libraries lack it
+  // What it is and why it is kept, in the person's words. Added later too.
+  description: z.string().max(5000).default(""),
+  // The file of an answer, kept with it: read from the question's page, and
+  // no artifact. It goes when its answer goes (see SriStore.act).
+  ofAnswer: z.boolean().default(false),
 });
 
 export const sriProjectSchema = z.object({
@@ -76,8 +85,9 @@ export const sriQuestionSchema = z.object({
 });
 
 // An answer belongs to one question. It says who gave it ("self" for one
-// written here by hand), may carry a verdict, and may name the artifact
-// (`paperId`, from when artifacts were papers) that holds it in full.
+// written here by hand), may carry a verdict, and may have a file of its
+// own (`paperId`) that holds it in full. That file is kept in the same
+// place as artifacts' files but is none: see `ofAnswer`.
 export const sriAnswerSchema = z.object({
   id: z.uuid(),
   questionId: z.uuid(),
@@ -93,7 +103,6 @@ export const sriAnswerSchema = z.object({
 });
 
 const label = z.string().trim().min(1).max(80);
-const event = z.object({label, date: day}).nullable();
 const sprint = z
   .object({label, start: day, end: day})
   .refine((value) => value.start <= value.end, {
@@ -101,11 +110,30 @@ const sprint = z
   })
   .nullable();
 
-// What the status bar counts down to: one event and one sprint.
+// Something with a date that the group goes to or works towards: a retreat,
+// a deadline. `end` is its last day when it runs over several. `dismissed`
+// says its notice in the bar across the top was closed.
+export const sriEventSchema = z
+  .object({
+    id: z.uuid(),
+    label,
+    date: day,
+    end: day.nullable().default(null),
+    place: z.string().trim().max(200).default(""),
+    detail: z.string().max(5000).default(""),
+    dismissed: z.boolean().default(false),
+  })
+  .refine((value) => value.end === null || value.date <= value.end, {
+    message: "The event must end on or after the day it starts.",
+  });
+
+// The sprint the status bar counts down to. `event` and `dismissed` are from
+// when there was one event, kept here; SriStore.seedSchedule moves it into
+// the library's events.
 export const sriScheduleSchema = z.object({
-  event,
+  event: z.object({label, date: day}).nullable().default(null),
   sprint,
-  dismissed: z.boolean(), // The event's notice was closed.
+  dismissed: z.boolean().default(false),
 });
 
 // Questions, answers and the schedule were added after the first libraries
@@ -118,6 +146,7 @@ export const sriLibrarySchema = z.object({
   questions: z.array(sriQuestionSchema).default([]),
   answers: z.array(sriAnswerSchema).default([]),
   schedule: sriScheduleSchema.nullable().default(null),
+  events: z.array(sriEventSchema).max(500).default([]),
   sampled: z.boolean().default(false), // The sample questions were added.
   sampleRound: z.number().int().default(0), // Which edition of them.
 });
@@ -145,6 +174,7 @@ export const sriActionSchema = z.discriminatedUnion("type", [
     tags: z.array(z.string().trim().max(40)).max(30),
     projectId: projectLink,
     kind: paperKind.optional(), // Left out, the kind stays as it is
+    description: z.string().max(5000).optional(), // And so does this
   }),
   // Says only which kind an artifact is, from the list itself.
   z.object({type: z.literal("mark-paper"), id: z.uuid(), kind: paperKind}),
@@ -195,8 +225,19 @@ export const sriActionSchema = z.discriminatedUnion("type", [
     summary: z.string().max(5000),
   }),
   z.object({type: z.literal("delete-answer"), id: z.uuid()}),
-  z.object({type: z.literal("save-schedule"), event, sprint}),
-  z.object({type: z.literal("dismiss-event")}),
+  z.object({type: z.literal("save-sprint"), sprint}),
+  // A new event when `id` is null. A changed one is announced again.
+  z.object({
+    type: z.literal("save-event"),
+    id: z.uuid().nullable(),
+    label,
+    date: day,
+    end: day.nullable(),
+    place: z.string().trim().max(200),
+    detail: z.string().max(5000),
+  }),
+  z.object({type: z.literal("delete-event"), id: z.uuid()}),
+  z.object({type: z.literal("dismiss-event"), id: z.uuid()}),
 ]);
 
 // A question in the making, from a Zulip message. It arrives first in the
@@ -217,8 +258,14 @@ export type SriProject = z.infer<typeof sriProjectSchema>;
 export type SriQuestion = z.infer<typeof sriQuestionSchema>;
 export type SriAnswer = z.infer<typeof sriAnswerSchema>;
 export type SriSchedule = z.infer<typeof sriScheduleSchema>;
+export type SriEvent = z.infer<typeof sriEventSchema>;
 export type SriLibrary = z.infer<typeof sriLibrarySchema>;
 export type SriAction = z.infer<typeof sriActionSchema>;
+
+// The artifacts of a library: its files, without those of answers.
+export function artifactsOf(library: SriLibrary): SriPaper[] {
+  return library.papers.filter((paper) => !paper.ofAnswer);
+}
 
 export function emptyLibrary(): SriLibrary {
   return {
@@ -228,6 +275,7 @@ export function emptyLibrary(): SriLibrary {
     questions: [],
     answers: [],
     schedule: null,
+    events: [],
     sampled: false,
     sampleRound: 0,
   };
@@ -319,27 +367,48 @@ export function daysBetween(from: string, to: string): number {
   return Math.round((utc(to) - utc(from)) / 86_400_000);
 }
 
-// "Group retreat in 10 days", or undefined once the day has passed.
-export function eventText(
-  schedule: SriSchedule | null,
+// The events that are not over yet, the nearest first.
+export function upcomingEvents(events: SriEvent[], today: string): SriEvent[] {
+  return events
+    .filter((event) => (event.end ?? event.date) >= today)
+    .toSorted((a, b) => a.date.localeCompare(b.date));
+}
+
+// How far off an event is: "in 10 days", "tomorrow", "today", "under way"
+// while it runs, or undefined once it is over.
+export function eventWhen(
+  event: Pick<SriEvent, "date" | "end">,
   today: string,
 ): string | undefined {
-  if (!schedule?.event) {
+  if ((event.end ?? event.date) < today) {
     return undefined;
   }
 
-  const days = daysBetween(today, schedule.event.date);
+  const days = daysBetween(today, event.date);
   if (days < 0) {
-    return undefined;
+    return "under way";
   }
 
   if (days === 0) {
-    return `${schedule.event.label} is today`;
+    return "today";
   }
 
-  return days === 1
-    ? `${schedule.event.label} is tomorrow`
-    : `${schedule.event.label} in ${days} days`;
+  return days === 1 ? "tomorrow" : `in ${days} days`;
+}
+
+// "Group retreat in 10 days", or undefined once it is over.
+export function eventText(
+  event: Pick<SriEvent, "label" | "date" | "end"> | undefined,
+  today: string,
+): string | undefined {
+  const when = event && eventWhen(event, today);
+  if (!event || when === undefined) {
+    return undefined;
+  }
+
+  return when.startsWith("in ")
+    ? `${event.label} ${when}`
+    : `${event.label} is ${when}`;
 }
 
 const count = (days: number): string =>
@@ -394,6 +463,30 @@ export type SriMeeting = {
   problem: string; // Why it could not be prepared; "" if it could
 };
 
+// A meeting's notes in brief, written by the model from the notes alone
+// for a reader with ten seconds: what the meeting came to in a sentence or
+// two, and its points in a few words each. `from` says which point of that
+// part of the notes an item is taken from, counting from 1; 0 if none.
+export const sriBriefSchema = z.object({
+  inShort: z.string().max(400),
+  decisions: z.array(z.object({text: z.string(), from: z.number()})).max(40),
+  actions: z
+    .array(
+      z.object({
+        owner: z.string(),
+        task: z.string(),
+        due: z.string(),
+        from: z.number(),
+      }),
+    )
+    .max(40),
+  questions: z.array(z.object({text: z.string(), from: z.number()})).max(40),
+  discussion: z
+    .array(z.object({topic: z.string(), gist: z.string(), from: z.number()}))
+    .max(40),
+});
+export type SriBrief = z.infer<typeof sriBriefSchema>;
+
 // A meeting's notes, and for a research meeting what its shared version
 // leaves out. `digest` names exactly this version: an edit is never saved
 // over a version that was not the one shown, and an approval is of this
@@ -420,6 +513,18 @@ export type SriMeetingNotes = {
   driveUrl: string | null;
   sriUrl: string | null; // Where an earlier version went in the old SRI
   artifactId: string | null; // The artifact it was added to SRI as
+  // These notes were shortened by the model, and the notes as they were
+  // before are kept, to be put back.
+  longer: boolean;
+  // The notes in brief, if the model has written one; whether it is of an
+  // earlier version of the notes; and whether one is being written now or
+  // is about to be.
+  brief: SriBrief | null;
+  briefStale: boolean;
+  briefing: boolean;
+  // A person changed the brief: it is theirs, and is not written anew
+  // unless they ask.
+  briefEdited: boolean;
 };
 
 // What was said: as said, and for a research meeting as it is shared.

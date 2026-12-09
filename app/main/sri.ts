@@ -14,7 +14,7 @@ import path from "node:path";
 import {z} from "zod";
 
 import {isOverlayUrl} from "../common/overlay-config.ts";
-import {sriQuestionDraftSchema} from "../common/sri.ts";
+import {sriBriefSchema, sriQuestionDraftSchema} from "../common/sri.ts";
 
 import {Google} from "./sri-meetings-google.ts";
 import {codexModel, stopModels} from "./sri-meetings-prepare.ts";
@@ -36,20 +36,24 @@ export function registerSri(window: BrowserWindow): void {
   ipcMain.handle("sri-read", (event) => {
     authorize(event);
     store.seedSchedule();
+    store.adoptAnswerFiles();
     return store.seedSamples();
   });
   ipcMain.handle("sri-action", (event, action) => {
     authorize(event);
     return store.act(action);
   });
-  ipcMain.handle("sri-import", async (event, paths, projectId) => {
+  ipcMain.handle("sri-import", async (event, paths, projectId, forAnswer) => {
     authorize(event);
     let files = z.array(z.string()).max(100).parse(paths);
     const project = z.uuid().nullable().parse(projectId);
+    const ofAnswer = z.boolean().optional().parse(forAnswer) ?? false;
     if (files.length === 0) {
       const result = await dialog.showOpenDialog(window, {
-        title: "Add artifacts to SRI",
-        properties: ["openFile", "multiSelections"],
+        title: ofAnswer
+          ? "Attach a file to the answer"
+          : "Add artifacts to SRI",
+        properties: ofAnswer ? ["openFile"] : ["openFile", "multiSelections"],
         filters: [
           {
             name: "Artifacts",
@@ -64,7 +68,11 @@ export function registerSri(window: BrowserWindow): void {
       files = result.filePaths;
     }
 
-    return store.importFiles(files, project);
+    return store.importFiles(
+      ofAnswer ? files.slice(0, 1) : files,
+      project,
+      ofAnswer,
+    );
   });
   // Where the window can show this artifact itself, or null if it cannot.
   ipcMain.handle("sri-view", (event, id) => {
@@ -273,7 +281,15 @@ export function registerSri(window: BrowserWindow): void {
   const digest = z.string().max(200);
   ipcMain.handle("sri-meeting-notes", (event, id) => {
     authorize(event);
-    return meetings.notes(meetingId.parse(id));
+    return meetings.notesWithBrief(meetingId.parse(id));
+  });
+  ipcMain.handle("sri-meeting-brief", (event, id) => {
+    authorize(event);
+    return meetings.notesWithBrief(meetingId.parse(id), true);
+  });
+  ipcMain.handle("sri-meeting-brief-save", async (event, id, brief) => {
+    authorize(event);
+    return meetings.saveBrief(meetingId.parse(id), sriBriefSchema.parse(brief));
   });
   ipcMain.handle("sri-meeting-transcript", (event, id) => {
     authorize(event);
@@ -286,6 +302,12 @@ export function registerSri(window: BrowserWindow): void {
       digest.parse(version),
       z.string().min(1).max(24_000).parse(summary),
     );
+  });
+  ipcMain.handle("sri-meeting-shorten", async (event, id, version, back) => {
+    authorize(event);
+    return z.boolean().parse(back)
+      ? meetings.longer(meetingId.parse(id), digest.parse(version))
+      : meetings.shorten(meetingId.parse(id), digest.parse(version));
   });
   ipcMain.handle("sri-meeting-research", async (event, id, research) => {
     authorize(event);

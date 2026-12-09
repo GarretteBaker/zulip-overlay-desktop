@@ -5,12 +5,15 @@ import path from "node:path";
 import test from "node:test";
 
 import {
+  artifactsOf,
   eventText,
+  eventWhen,
   linksIn,
   parseThreads,
   splitAtLinks,
   sprintStatus,
   threadLabel,
+  upcomingEvents,
 } from "../app/common/sri.ts";
 import {SriStore} from "../app/main/sri-store.ts";
 
@@ -328,7 +331,7 @@ test("an artifact is self-made or context, once the person says which", async (t
   // A document the app wrote itself, such as a meeting's notes, is
   // self-made from the start.
   const written = store.addDocument("Notes of a call", "# Notes\n", "meeting");
-  t.assert.deepStrictEqual(
+  t.assert.strictEqual(
     store.read().papers.find((one) => one.id === written).kind,
     "own",
   );
@@ -344,6 +347,128 @@ test("an artifact is self-made or context, once the person says which", async (t
     new SriStore(library).read().papers.map((one) => one.kind),
     [null, null],
   );
+});
+
+test("an artifact keeps a description, which other changes leave alone", async (t) => {
+  const {store, paper} = await fixture(t);
+  await store.importFiles([paper], null);
+  const [{id, title, tags, projectId}] = store.read().papers;
+  t.assert.strictEqual(store.read().papers[0].description, "");
+  store.act({
+    type: "save-paper",
+    id,
+    title,
+    tags,
+    projectId,
+    description: "What it shows.\nWhy it is kept.",
+  });
+  // A change that does not name the description leaves it as it is.
+  store.act({type: "save-paper", id, title: "Renamed", tags, projectId});
+  store.act({type: "mark-paper", id, kind: "context"});
+  t.assert.deepStrictEqual(
+    [store.read().papers[0].title, store.read().papers[0].description],
+    ["Renamed", "What it shows.\nWhy it is kept."],
+  );
+  t.assert.throws(
+    () =>
+      store.act({
+        type: "save-paper",
+        id,
+        title,
+        tags,
+        projectId,
+        description: "x".repeat(5001),
+      }),
+    /5000/v,
+  );
+});
+
+test("an answer's file is the answer's own: no artifact, and gone with its answer", async (t) => {
+  const {store, paper} = await fixture(t);
+  await store.importFiles([paper], null);
+  // Attached for an answer that is still being written.
+  await store.importFiles([paper], null, true);
+  const [artifact, file] = store.read().papers;
+  const artifacts = () => artifactsOf(store.read()).map((one) => one.id);
+  t.assert.deepStrictEqual(artifacts(), [artifact.id]);
+  t.assert.strictEqual(file.ofAnswer, true);
+  // Whatever else is done meanwhile leaves it where it is.
+  store.act({type: "ask", text: "Why?", detail: "", projectId: null});
+  t.assert.strictEqual(store.read().papers.length, 2);
+  const question = store.read().questions[0].id;
+  const written = {
+    text: "Because.",
+    title: "",
+    from: "self",
+    verdict: null,
+    summary: "",
+  };
+  store.act({
+    type: "answer",
+    questionId: question,
+    paperId: file.id,
+    ...written,
+  });
+  const answer = store.read().answers[0].id;
+  t.assert.deepStrictEqual(artifacts(), [artifact.id]);
+
+  // Taken off its answer, the file is gone, and so is its copy.
+  const copy = store.paperPath(file.id);
+  store.act({type: "save-answer", id: answer, paperId: null, ...written});
+  t.assert.deepStrictEqual(
+    store.read().papers.map((one) => one.id),
+    [artifact.id],
+  );
+  await t.assert.rejects(fs.access(copy), /ENOENT/v);
+
+  // An answer made to name an artifact, as answers once did, makes it its
+  // own; and a question that is deleted takes answer and file with it.
+  store.act({
+    type: "save-answer",
+    id: answer,
+    paperId: artifact.id,
+    ...written,
+  });
+  t.assert.strictEqual(store.read().papers[0].ofAnswer, true);
+  t.assert.deepStrictEqual(artifacts(), []);
+  const kept = store.paperPath(artifact.id);
+  store.act({type: "delete-question", id: question});
+  t.assert.deepStrictEqual(store.read().papers, []);
+  t.assert.deepStrictEqual(store.read().answers, []);
+  await t.assert.rejects(fs.access(kept), /ENOENT/v);
+});
+
+test("the files answers named in an older library are taken out of its artifacts, once", async (t) => {
+  const {store, library, paper} = await fixture(t);
+  await store.importFiles([paper, paper], null);
+  store.act({type: "ask", text: "Why?", detail: "", projectId: null});
+  const [named, other] = store.read().papers;
+  store.act({
+    type: "answer",
+    questionId: store.read().questions[0].id,
+    text: "Because.",
+    paperId: named.id,
+    title: "",
+    from: "anthropic",
+    verdict: "solved",
+    summary: "",
+  });
+  // As an older library has it: the file is one of the artifacts.
+  const file = path.join(library, "library.json");
+  const older = JSON.parse(await fs.readFile(file, "utf8"));
+  for (const one of older.papers) {
+    delete one.ofAnswer;
+  }
+
+  await fs.writeFile(file, JSON.stringify(older));
+  t.assert.strictEqual(artifactsOf(store.read()).length, 2);
+  const adopted = store.adoptAnswerFiles();
+  t.assert.deepStrictEqual(
+    artifactsOf(adopted).map((one) => one.id),
+    [other.id],
+  );
+  t.assert.strictEqual(adopted.answers[0].paperId, named.id);
+  t.assert.deepStrictEqual(store.adoptAnswerFiles(), adopted);
 });
 
 test("a question made from a Zulip message keeps who asked and where", async (t) => {
@@ -382,70 +507,173 @@ test("a question made from a Zulip message keeps who asked and where", async (t)
   );
 });
 
-test("the schedule is seeded once, can be changed, dismissed and cleared", async (t) => {
+test("a sprint and a first event are seeded once; events are added, changed, dismissed and deleted", async (t) => {
   const {store} = await fixture(t);
   const today = new Date(2026, 11, 7);
-  const seeded = store.seedSchedule(today).schedule;
-  t.assert.deepStrictEqual(seeded, {
-    event: {label: "Group retreat", date: "2026-12-17"},
+  const seeded = store.seedSchedule(today);
+  t.assert.deepStrictEqual(seeded.schedule, {
+    event: null,
     sprint: {label: "the sprint", start: "2026-12-02", end: "2026-12-30"},
     dismissed: false,
   });
+  const [retreat] = seeded.events;
+  t.assert.deepStrictEqual(seeded.events, [
+    {
+      id: retreat.id,
+      label: "Group retreat",
+      date: "2026-12-17",
+      end: "2026-12-19",
+      place: "",
+      detail: "",
+      dismissed: false,
+    },
+  ]);
   t.assert.strictEqual(
-    eventText(seeded, "2026-12-07"),
+    eventText(retreat, "2026-12-07"),
     "Group retreat in 10 days",
   );
   t.assert.strictEqual(
-    sprintStatus(seeded, "2026-12-07").text,
+    sprintStatus(seeded.schedule, "2026-12-07").text,
     "23 days left until the end of the sprint",
   );
 
-  // A later start of the app leaves the dates where they are.
-  t.assert.deepStrictEqual(
-    store.seedSchedule(new Date(2026, 11, 20)).schedule,
-    seeded,
-  );
-  store.act({type: "dismiss-event"});
-  t.assert.strictEqual(store.read().schedule.dismissed, true);
+  // A later start of the app leaves everything where it is.
+  t.assert.deepStrictEqual(store.seedSchedule(new Date(2026, 11, 20)), seeded);
+  store.act({type: "dismiss-event", id: retreat.id});
+  t.assert.strictEqual(store.read().events[0].dismissed, true);
+
+  // A changed event is announced again; what is known about it is kept.
+  const changed = {
+    label: "Group retreat",
+    date: "2026-12-18",
+    end: null,
+    place: "The lake house",
+    detail:
+      "Bring boots.\nhttps://example.zulipchat.com/#narrow/channel/3-retreat",
+  };
+  store.act({type: "save-event", id: retreat.id, ...changed});
+  t.assert.deepStrictEqual(store.read().events, [
+    {id: retreat.id, ...changed, dismissed: false},
+  ]);
   store.act({
-    type: "save-schedule",
-    event: {label: "Demo day", date: "2027-01-15"},
-    sprint: null,
+    type: "save-event",
+    id: null,
+    label: "Demo day",
+    date: "2027-01-15",
+    end: null,
+    place: "",
+    detail: "",
   });
-  t.assert.strictEqual(store.read().schedule.dismissed, false);
+  const names = (day) =>
+    upcomingEvents(store.read().events, day).map((event) => event.label);
+  t.assert.deepStrictEqual(names("2026-12-07"), ["Group retreat", "Demo day"]);
+  t.assert.deepStrictEqual(names("2026-12-19"), ["Demo day"]);
+  t.assert.deepStrictEqual(names("2027-01-16"), []);
   t.assert.throws(
     () =>
       store.act({
-        type: "save-schedule",
-        event: null,
+        type: "save-event",
+        id: null,
+        label: "Backwards",
+        date: "2027-02-10",
+        end: "2027-02-01",
+        place: "",
+        detail: "",
+      }),
+    /end on or after/v,
+  );
+  t.assert.throws(
+    () =>
+      store.act({
+        type: "save-sprint",
         sprint: {label: "Sprint 3", start: "2027-02-10", end: "2027-02-01"},
       }),
     /end on or after/v,
   );
-  store.act({type: "save-schedule", event: null, sprint: null});
-  t.assert.deepStrictEqual(store.seedSchedule(today).schedule, {
+  store.act({type: "delete-event", id: retreat.id});
+  t.assert.deepStrictEqual(names("2026-12-07"), ["Demo day"]);
+  t.assert.throws(
+    () => store.act({type: "delete-event", id: retreat.id}),
+    /Event not found/v,
+  );
+
+  // A sprint that was cleared stays cleared, and no event comes back.
+  store.act({type: "save-sprint", sprint: null});
+  const cleared = store.seedSchedule(today);
+  t.assert.deepStrictEqual(cleared.schedule, {
     event: null,
     sprint: null,
     dismissed: false,
   });
+  t.assert.strictEqual(cleared.events.length, 1);
+});
+
+test("the one event of an older library becomes an event, dismissed if its notice was", async (t) => {
+  const {store, library} = await fixture(t);
+  await fs.mkdir(library);
+  await fs.writeFile(
+    path.join(library, "library.json"),
+    JSON.stringify({
+      version: 1,
+      papers: [],
+      projects: [],
+      schedule: {
+        event: {label: "Group retreat", date: "2026-12-11"},
+        sprint: {label: "the sprint", start: "2026-12-02", end: "2027-01-01"},
+        dismissed: true,
+      },
+    }),
+  );
+  const moved = store.seedSchedule(new Date(2026, 11, 9));
+  t.assert.deepStrictEqual(moved.schedule, {
+    event: null,
+    sprint: {label: "the sprint", start: "2026-12-02", end: "2027-01-01"},
+    dismissed: false,
+  });
+  t.assert.deepStrictEqual(
+    moved.events.map((event) => ({...event, id: ""})),
+    [
+      {
+        id: "",
+        label: "Group retreat",
+        date: "2026-12-11",
+        end: null,
+        place: "",
+        detail: "",
+        dismissed: true,
+      },
+    ],
+  );
+  // Once moved it is not moved again.
+  t.assert.deepStrictEqual(store.seedSchedule(new Date(2026, 11, 10)), moved);
 });
 
 test("countdowns are worded by how near the day is", (t) => {
+  const retreat = {label: "Group retreat", date: "2026-12-17", end: null};
   const schedule = {
-    event: {label: "Group retreat", date: "2026-12-17"},
+    event: null,
     sprint: {label: "Sprint 14", start: "2026-12-02", end: "2026-12-30"},
     dismissed: false,
   };
   t.assert.strictEqual(
-    eventText(schedule, "2026-12-16"),
+    eventText(retreat, "2026-12-16"),
     "Group retreat is tomorrow",
   );
   t.assert.strictEqual(
-    eventText(schedule, "2026-12-17"),
+    eventText(retreat, "2026-12-17"),
     "Group retreat is today",
   );
-  t.assert.strictEqual(eventText(schedule, "2026-12-18"), undefined);
-  t.assert.strictEqual(eventText(null, "2026-12-18"), undefined);
+  t.assert.strictEqual(eventText(retreat, "2026-12-18"), undefined);
+  t.assert.strictEqual(eventText(undefined, "2026-12-18"), undefined);
+  // One that runs over several days is under way until its last day.
+  const long = {...retreat, end: "2026-12-19"};
+  t.assert.strictEqual(eventWhen(long, "2026-12-07"), "in 10 days");
+  t.assert.strictEqual(
+    eventText(long, "2026-12-18"),
+    "Group retreat is under way",
+  );
+  t.assert.strictEqual(eventWhen(long, "2026-12-19"), "under way");
+  t.assert.strictEqual(eventWhen(long, "2026-12-20"), undefined);
   t.assert.deepStrictEqual(sprintStatus(schedule, "2026-12-01"), {
     text: "Sprint 14 starts in 1 day",
     done: 0,

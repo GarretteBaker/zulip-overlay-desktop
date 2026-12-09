@@ -12,6 +12,7 @@ import {
   emptyLibrary,
   sriActionSchema,
   sriLibrarySchema,
+  sriViewable,
   toDay,
 } from "../common/sri.ts";
 
@@ -33,9 +34,7 @@ export const sriExtensions = [
 ];
 const extensions = new Set(sriExtensions);
 
-// Those the app can show in its own window; the rest open in whatever
-// program the system uses for them.
-const viewable = new Set([".pdf", ".png", ".jpg", ".jpeg", ".txt", ".md"]);
+const viewable = new Set(sriViewable);
 
 function find<Item extends {id: string}>(
   items: Item[],
@@ -82,6 +81,8 @@ function removePaper(library: SriLibrary, id: string): void {
 // original never breaks the library. Nothing in this store uses the network.
 export class SriStore {
   private readonly directory: string;
+  // Files just attached for answers that are still being written.
+  private readonly attached = new Set<string>();
 
   constructor(directory: string) {
     this.directory = directory;
@@ -117,24 +118,69 @@ export class SriStore {
       : emptyLibrary();
   }
 
-  // A library that never had a schedule gets a sample one, dated from today,
-  // so the status bar has something to count down to. It can be edited or
-  // cleared; once cleared it stays cleared.
+  // A library that never had a schedule gets a sample sprint and a sample
+  // event, dated from today, so the status bar has something to count down
+  // to. They can be changed or removed, and then stay as they are left. The
+  // one event that older libraries kept in the schedule becomes an event.
   seedSchedule(today = new Date()): SriLibrary {
     const library = this.read();
-    if (library.schedule !== null) {
+    if (library.schedule === null) {
+      library.schedule = {
+        event: null,
+        sprint: {
+          label: "the sprint",
+          start: toDay(addDays(today, -5)),
+          end: toDay(addDays(today, 23)),
+        },
+        dismissed: false,
+      };
+      library.events.push({
+        id: crypto.randomUUID(),
+        label: "Group retreat",
+        date: toDay(addDays(today, 10)),
+        end: toDay(addDays(today, 12)),
+        place: "",
+        detail: "",
+        dismissed: false,
+      });
+      return this.write(library);
+    }
+
+    const {event, dismissed} = library.schedule;
+    if (event === null) {
       return library;
     }
 
-    library.schedule = {
-      event: {label: "Group retreat", date: toDay(addDays(today, 10))},
-      sprint: {
-        label: "the sprint",
-        start: toDay(addDays(today, -5)),
-        end: toDay(addDays(today, 23)),
-      },
-      dismissed: false,
-    };
+    library.events.push({
+      id: crypto.randomUUID(),
+      label: event.label,
+      date: event.date,
+      end: null,
+      place: "",
+      detail: "",
+      dismissed,
+    });
+    library.schedule = {...library.schedule, event: null, dismissed: false};
+    return this.write(library);
+  }
+
+  // The files that answers name are the answers' own. Libraries from when
+  // an answer named an artifact have them among the artifacts; this takes
+  // them out, once.
+  adoptAnswerFiles(): SriLibrary {
+    const library = this.read();
+    const named = new Set(library.answers.map((answer) => answer.paperId));
+    const strays = library.papers.filter(
+      (paper) => named.has(paper.id) && !paper.ofAnswer,
+    );
+    if (strays.length === 0) {
+      return library;
+    }
+
+    for (const paper of strays) {
+      paper.ofAnswer = true;
+    }
+
     return this.write(library);
   }
 
@@ -185,9 +231,11 @@ export class SriStore {
     return this.write(library);
   }
 
+  // With `ofAnswer` the files are to be answers' own, and no artifacts.
   async importFiles(
     files: string[],
     projectId: string | null,
+    ofAnswer = false,
   ): Promise<SriLibrary> {
     const initial = this.read();
     if (
@@ -247,6 +295,8 @@ export class SriStore {
             createdAt: new Date().toISOString(),
             openedAt: null,
             kind: null,
+            description: "",
+            ofAnswer,
           };
         }),
       );
@@ -258,6 +308,9 @@ export class SriStore {
         }
 
         papers.push(result.value);
+        if (ofAnswer) {
+          this.attached.add(result.value.id);
+        }
       }
 
       const library = this.read();
@@ -294,6 +347,8 @@ export class SriStore {
         createdAt: new Date().toISOString(),
         openedAt: null,
         kind: "own",
+        description: "",
+        ofAnswer: false,
       });
       this.write(library);
       return id;
@@ -344,7 +399,7 @@ export class SriStore {
 
     // A removed paper's copy is deleted only after the metadata that no
     // longer names it has been written.
-    let orphan: string | undefined;
+    const orphans: string[] = [];
     switch (action.type) {
       case "create-project": {
         library.projects.push({
@@ -385,7 +440,10 @@ export class SriStore {
           title: action.title,
           tags: action.tags,
           projectId: action.projectId,
-          ...(action.kind === undefined ? {} : {kind: action.kind}),
+          ...(action.kind !== undefined && {kind: action.kind}),
+          ...(action.description !== undefined && {
+            description: action.description,
+          }),
         });
         break;
       }
@@ -396,7 +454,7 @@ export class SriStore {
       }
 
       case "delete-paper": {
-        orphan = this.fileOf(find(library.papers, action.id, "Paper"));
+        orphans.push(this.fileOf(find(library.papers, action.id, "Paper")));
         removePaper(library, action.id);
         break;
       }
@@ -484,27 +542,66 @@ export class SriStore {
         break;
       }
 
-      // A new or changed event is announced again.
-      case "save-schedule": {
+      case "save-sprint": {
         library.schedule = {
-          event: action.event,
+          event: null,
           sprint: action.sprint,
           dismissed: false,
         };
         break;
       }
 
-      case "dismiss-event": {
-        if (library.schedule !== null) {
-          library.schedule.dismissed = true;
+      // A new or changed event is announced again.
+      case "save-event": {
+        const event = {
+          label: action.label,
+          date: action.date,
+          end: action.end,
+          place: action.place,
+          detail: action.detail,
+          dismissed: false,
+        };
+        if (action.id === null) {
+          library.events.push({id: crypto.randomUUID(), ...event});
+        } else {
+          Object.assign(find(library.events, action.id, "Event"), event);
         }
 
         break;
       }
+
+      case "delete-event": {
+        remove(library.events, action.id, "Event");
+        break;
+      }
+
+      case "dismiss-event": {
+        find(library.events, action.id, "Event").dismissed = true;
+        break;
+      }
+    }
+
+    // The file an answer names is that answer's own from then on; and an
+    // answer's file that no answer names any more goes, unless it was only
+    // just attached for an answer that is still being written.
+    const named = new Set(library.answers.map((answer) => answer.paperId));
+    for (const paper of library.papers) {
+      if (named.has(paper.id)) {
+        paper.ofAnswer = true;
+        this.attached.delete(paper.id);
+      }
+    }
+
+    const unnamed = library.papers.filter(
+      (one) => one.ofAnswer && !named.has(one.id) && !this.attached.has(one.id),
+    );
+    for (const paper of unnamed) {
+      orphans.push(this.fileOf(paper));
+      remove(library.papers, paper.id, "Paper");
     }
 
     const written = this.write(library);
-    if (orphan !== undefined) {
+    for (const orphan of orphans) {
       fs.rmSync(orphan, {force: true});
     }
 

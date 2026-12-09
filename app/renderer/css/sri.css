@@ -249,14 +249,9 @@ body {
   overflow: hidden auto;
 }
 
+/* Only the console look draws anything here. */
 .sri-rail-head {
-  padding: 2px 8px 12px;
-}
-
-.sri-rail-name {
-  font-size: 15px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
+  display: none;
 }
 
 .sri-nav {
@@ -285,6 +280,11 @@ body {
   font-weight: 650;
 }
 
+.sri-nav-label,
+.sri-skin-label {
+  white-space: nowrap;
+}
+
 .sri-nav-count {
   color: var(--sri-muted);
   font-size: 12px;
@@ -296,21 +296,31 @@ body {
   min-height: 12px;
 }
 
+/* The switch between the two looks must not move when it is used, or the
+   next click would miss it. So in both looks its block is 30px high, its box
+   18px from the window's left edge, and what lies under it is as high: here
+   31px of note over 12px of padding, in the console look a 28px cap over
+   the page's 10px and a 5px gap. */
 .sri-skin {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 7px;
-  padding: 6px 8px;
+  height: 30px;
+  padding: 0 8px;
   font-size: 12px;
   cursor: pointer;
 }
 
 .sri-skin-box {
+  flex: none;
   accent-color: var(--sri-accent);
 }
 
 .sri-local {
-  padding: 2px 8px 0;
+  flex: none;
+  height: 31px;
+  padding: 6px 8px 0;
   color: var(--sri-muted);
   font-size: 11px;
 }
@@ -691,45 +701,14 @@ body {
   flex: 1;
 }
 
-/* -------------------------------------------------------- command deck */
+/* ----------------------------------------------------------- overview */
 
-.sri-deck {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.sri-tile {
-  display: grid;
-  align-content: start;
-  gap: 2px;
-  padding: 12px 14px 14px;
-  border: 1px solid var(--sri-line-strong);
-  border-radius: var(--sri-radius);
-  background: var(--sri-bg);
-  text-align: left;
-}
-
-.sri-tile:hover {
-  border-color: var(--sri-accent);
-  background: var(--sri-hover);
-}
-
-.sri-tile-label {
+/* How many of something wait, before what they are. */
+.sri-todo-count {
+  flex: none;
+  width: 28px;
   font-weight: 650;
-}
-
-.sri-tile-count {
-  font-size: 30px;
-  font-weight: 650;
-  line-height: 1.15;
-  letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
-}
-
-.sri-tile-note {
-  color: var(--sri-muted);
-  font-size: 12px;
 }
 
 .sri-quick {
@@ -843,14 +822,6 @@ body {
   font-weight: 550;
 }
 
-.sri-tags {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 4px;
-  max-width: 30%;
-}
-
 .sri-tag {
   padding: 0 6px;
   border: 1px solid var(--sri-line-strong);
@@ -867,20 +838,100 @@ body {
   padding-right: 6px;
 }
 
-.sri-drop {
-  width: 100%;
-  margin-bottom: 6px;
-  padding: 12px;
-  border: 1px dashed var(--sri-line-strong);
-  border-radius: var(--sri-radius);
-  background: transparent;
+/* ---------------------------------------------------------- artifacts
+   A table of files: each line a button whose parts stand in columns, under
+   one line of column names. */
+
+.sri-file-head,
+.sri-file-row {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr) minmax(0, 160px) 62px 92px;
+  align-items: center;
+  gap: 12px;
+}
+
+.sri-file-head {
+  padding: 0 6px 4px;
   color: var(--sri-muted);
+  font-size: 11px;
+}
+
+.sri-file-group {
+  margin-top: 18px;
+}
+
+/* The first group follows the column names closely. */
+.sri-file-head + .sri-file-group,
+.sri-section-first {
+  margin-top: 0;
+}
+
+.sri-file-group > .sri-section-head {
+  padding-inline: 6px;
+}
+
+.sri-file-row {
+  padding-block: 7px;
+}
+
+/* One that is asked about: its name, then the two answers beside it. */
+.sri-file-ask {
+  grid-template-columns: 38px minmax(0, 1fr);
+}
+
+/* What kind of file it is. */
+.sri-file-kind {
+  padding: 1px 0;
+  border: 1px solid var(--sri-line-strong);
+  border-radius: 3px;
+  color: var(--sri-muted);
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.03em;
   text-align: center;
 }
 
-.sri-drop:hover {
-  border-color: var(--sri-accent);
-  color: var(--sri-text);
+.sri-file-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.sri-file-name > :not(.sri-row-title) {
+  flex: none;
+}
+
+.sri-file-note {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sri-file-size,
+.sri-file-added {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sri-small {
+  height: 24px;
+  padding: 0 9px;
+  font-size: 12px;
+}
+
+/* ------------------------------------------------------------- events */
+
+.sri-event-row {
+  display: grid;
+  grid-template-columns: 124px minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.sri-event-day {
+  font-variant-numeric: tabular-nums;
 }
 
 .sri-drop-overlay {
@@ -1299,6 +1350,60 @@ body {
   white-space: nowrap;
 }
 
+/* An artifact's own page. Its name is the page's title, and a box: text
+   until it is pointed at or typed in. */
+.sri-head-wide {
+  flex: 1;
+}
+
+.sri-title-input {
+  display: block;
+  width: 100%;
+  margin-left: -7px;
+  padding: 1px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--sri-radius);
+  background: transparent;
+  text-overflow: ellipsis;
+}
+
+.sri-title-input:hover {
+  border-color: var(--sri-line-strong);
+}
+
+.sri-title-input:focus-visible {
+  border-color: var(--sri-accent);
+  background: var(--sri-bg);
+  outline: 0;
+}
+
+.sri-description {
+  min-height: 84px;
+}
+
+/* The answer it is the paper of. */
+.sri-answer-of {
+  margin-top: 8px;
+  font-weight: 550;
+}
+
+.sri-answer-of + .sri-row-meta {
+  margin-bottom: 6px;
+}
+
+/* What else is known about it: a name, then the box that changes it. */
+.sri-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 320px);
+  place-items: center start;
+  gap: 8px 20px;
+  margin-top: 12px;
+}
+
+.sri-fact-name {
+  color: var(--sri-muted);
+}
+
 .sri-reader {
   flex: 1;
   width: 100%;
@@ -1368,6 +1473,21 @@ body {
   font-weight: 650;
 }
 
+/* The file of an answer: its name, and attaching or removing one. */
+.sri-attach {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin-top: 4px;
+}
+
+.sri-attach-name {
+  min-width: 0;
+  color: var(--sri-text);
+  overflow-wrap: anywhere;
+}
+
 .sri-dialog-note {
   color: var(--sri-muted);
   font-size: 12px;
@@ -1428,17 +1548,22 @@ body {
 
 @media (width <= 900px) {
   .sri {
-    grid-template-columns: 168px minmax(0, 1fr);
+    grid-template-columns: 190px minmax(0, 1fr);
   }
 
-  .sri-deck,
   .sri-columns {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .sri-tags,
+  .sri-file-note,
+  .sri-file-head > :nth-child(3),
   .app-sprint-track {
     display: none;
+  }
+
+  .sri-file-head,
+  .sri-file-row {
+    grid-template-columns: 38px minmax(0, 1fr) 62px 92px;
   }
 }
 
@@ -1559,19 +1684,11 @@ body {
 /* The top of the sweep: its outer corner is round, and it carries on to the
    right as the first stretch of the bar (see .sri-top::before). */
 .sri-console .sri-rail-head {
-  display: flex;
-  align-items: flex-end;
-  justify-content: flex-end;
+  display: block;
+  flex: none;
   height: 96px;
-  padding: 8px 12px;
   border-radius: 48px 0 0;
   background: var(--k-amber);
-}
-
-.sri-console .sri-rail-name {
-  font-size: 26px;
-  font-weight: 600;
-  line-height: 1;
 }
 
 .sri-console .sri-nav {
@@ -1619,7 +1736,6 @@ body {
 }
 
 .sri-console .sri-skin {
-  padding: 9px 12px;
   background: var(--k-lilac);
   font-size: 13px;
   font-weight: 600;
@@ -1632,11 +1748,11 @@ body {
 
 .sri-console .sri-local {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: flex-end;
-  min-height: 50px;
-  padding: 8px 12px;
-  border-radius: 0 0 0 40px;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 0 0 0 28px;
   background: var(--k-amber);
   color: var(--k-ink);
   font-size: 11px;
@@ -1663,6 +1779,7 @@ body {
 /* The bar: a stretch of amber joined to the rail, the command line, a cap. */
 .sri-console .sri-top {
   display: flex;
+  align-items: stretch;
   gap: var(--k-gap);
   height: 34px;
   padding: 0 14px 0 0;
@@ -1838,49 +1955,6 @@ body {
   outline: 0;
 }
 
-.sri-console .sri-deck {
-  gap: var(--k-gap);
-}
-
-/* Each panel is a block with a rounded left end, as on the rail. */
-.sri-console .sri-tile {
-  padding: 12px 16px 14px 26px;
-  border: 0;
-  border-radius: 34px 0 0 34px;
-  background: var(--k-peach);
-  color: var(--k-ink);
-}
-
-.sri-console .sri-tile:nth-child(even) {
-  background: var(--k-lilac);
-}
-
-.sri-console .sri-tile:last-child {
-  border-radius: 34px 17px 17px 34px;
-}
-
-.sri-console .sri-tile:hover {
-  filter: brightness(1.12);
-}
-
-.sri-console .sri-tile-label {
-  font-size: 16px;
-  text-transform: uppercase;
-}
-
-.sri-console .sri-tile-count {
-  font-size: 42px;
-  font-weight: 500;
-  line-height: 1;
-  letter-spacing: 0;
-}
-
-.sri-console .sri-tile-note {
-  color: var(--k-ink);
-  font-size: 13px;
-  opacity: 0.75;
-}
-
 /* A section opens with one bar: its name at the left, what goes with it
    (a count, a link) at the right, all on the same block. */
 .sri-console .sri-section-head {
@@ -1927,9 +2001,11 @@ body {
   text-transform: uppercase;
 }
 
-.sri-console .sri-drop {
-  border: 2px dashed var(--sri-line-strong);
-  border-radius: 18px;
+.sri-console .sri-file-kind {
+  border-radius: 3px;
+}
+
+.sri-console .sri-file-head {
   text-transform: uppercase;
 }
 
@@ -2126,9 +2202,7 @@ body {
 
 /* ------------------------------------------------------------ meetings */
 
-/* Research or private, beside a meeting's name; self-made or context,
-   beside an artifact's. */
-.sri-paper-kind,
+/* Research or private, beside a meeting's name. */
 .sri-meeting-kind {
   padding: 0 8px;
   border: 1px solid var(--sri-line-strong);
@@ -2139,7 +2213,6 @@ body {
   white-space: nowrap;
 }
 
-.sri-paper-kind[data-kind="own"],
 .sri-meeting-kind[data-kind="research"] {
   border-color: var(--sri-accent);
   color: var(--sri-accent);
@@ -2152,12 +2225,37 @@ body {
   font-size: 12px;
 }
 
-/* The switch, what it means, and where the suggestion came from. */
+/* Above a meeting's notes, one line: which kind of meeting it is, a word
+   about that, and whether what was typed is saved. */
 .sri-meeting-choice {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 14px;
+  margin-bottom: 10px;
+}
+
+/* The notes are the page: a block without a label. */
+.sri-meeting-notes {
+  margin-top: 0;
+}
+
+/* Below them, one row of things to do: approving and saving at one end,
+   being done with the meeting at the other. */
+.sri-meeting-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 16px;
+}
+
+.sri-notes-where {
+  font-weight: 550;
+}
+
+.sri-notes-where:empty {
+  display: none;
 }
 
 /* A block's label with something to do at its other end. */
@@ -2173,41 +2271,112 @@ body {
 .sri-summary-view {
   display: block;
   margin: -4px -6px;
-  padding: 4px 6px;
+  padding: 6px 6px 8px 24px; /* Room at the left for the marks that fold */
   border-radius: 4px;
-  line-height: 1.5;
+  font-size: 14px;
+  line-height: 1.6;
   outline: 0;
   cursor: text;
 }
 
-.sri-summary-view:hover {
-  background: var(--sri-hover);
-}
-
-/* The caret says where one is typing; a quiet line is frame enough. */
+/* The block around the notes is frame enough for typing in them. */
 .sri-summary-view:focus-visible {
-  outline: 1px solid var(--sri-line-strong);
-  outline-offset: 0;
-  background: var(--sri-bg);
+  outline: 0;
 }
 
+/* Notes are set to be read: lines no longer than is easy to follow, air
+   between one point and the next, and headings that stand out from them. */
 .sri-md-line,
 .sri-md-heading {
   display: block;
-  min-height: 1.5em;
+  max-width: 70ch;
+  min-height: 1.6em;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
 .sri-md-heading {
+  position: relative;
+  margin-top: 10px;
+  font-size: 13px;
   font-weight: 650;
+  letter-spacing: 0.01em;
+}
+
+/* A point that runs over a line carries on under its own words, and
+   stands a little apart from the point before it. */
+.sri-md-bullet {
+  padding-left: 1.1em;
+  text-indent: -1.1em;
+}
+
+.sri-md-bullet + .sri-md-bullet {
+  margin-top: 7px;
+}
+
+/* The mark beside a heading that folds the lines under it, and how many
+   those are while they are out of sight. A heading with nothing under it
+   has no mark. The mark is set in the system's type, so that it is the same
+   mark in both looks. */
+.sri-md-fold {
+  position: absolute;
+  top: 0;
+  left: -20px;
+  width: 18px;
+  color: var(--sri-muted);
+  font:
+    700 15px/1.3 system-ui,
+    sans-serif;
+  text-align: center;
+  cursor: pointer;
+  user-select: none;
+}
+
+.sri-md-fold::before {
+  content: "›";
+  display: inline-block;
+  transform: rotate(90deg);
+}
+
+.sri-md-fold:hover {
+  color: var(--sri-text);
+}
+
+.sri-md-heading[data-folded="true"] > .sri-md-fold::before {
+  transform: none;
+}
+
+.sri-md-heading:not([data-count]) > .sri-md-fold,
+.sri-md-heading[data-count="0"] > .sri-md-fold {
+  display: none;
+}
+
+.sri-md-heading[data-folded="true"][data-part="section"]::after {
+  content: " · " attr(data-count);
+  color: var(--sri-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.sri-summary-view > .sri-md-folded,
+.sri-summary-view > .sri-md-gap {
+  display: none;
+}
+
+/* What the notes say about themselves, set small. */
+.sri-md-label,
+.sri-md-label > strong {
+  color: var(--sri-muted);
+  font-size: 12px;
+  font-weight: 400;
 }
 
 /* A table in the notes: rows and cells, each cell typed into like a line. */
 .sri-md-table {
   display: table;
-  margin: 2px 0;
+  margin: 4px 0;
   border-collapse: collapse;
+  font-size: 13px;
 }
 
 .sri-md-row {
@@ -2231,14 +2400,258 @@ body {
   font-weight: 650;
 }
 
-.sri-md-heading:first-child {
-  font-size: 15px;
+/* A meeting's notes in brief. What the meeting came to stands apart at the
+   top; under it every part is a heading over a rule and a list of points,
+   a point to a line, each line ruled off from the next so that none runs
+   into another. */
+.sri-brief {
+  display: grid;
+  gap: 22px;
+  max-width: 780px;
+  margin: 6px 0 8px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.sri-brief-gist {
+  display: block;
+  padding: 10px 14px;
+  border: 1px solid var(--sri-line);
+  border-left: 3px solid var(--sri-line-strong);
+  border-radius: var(--sri-radius);
+  background: var(--sri-rail);
+}
+
+.sri-brief-heading {
+  padding: 0 6px 5px;
+  border-bottom: 1px solid var(--sri-line-strong);
+  color: var(--sri-text);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.sri-brief-count {
+  margin-left: 4px;
+  color: var(--sri-muted);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+summary.sri-brief-heading {
+  cursor: pointer;
+}
+
+summary.sri-brief-heading:hover {
+  background: var(--sri-hover);
+}
+
+/* The points of a part are counted, and those that stand alone on their
+   line say which they are. */
+.sri-brief-points {
+  display: grid;
+  counter-reset: point;
+}
+
+.sri-brief-prose {
+  max-width: 68ch;
+  padding: 7px 6px;
+}
+
+.sri-brief-point {
+  display: flex;
+  gap: 14px;
+  min-width: 0;
+  padding: 7px 6px;
+  border-bottom: 1px solid var(--sri-line);
+  counter-increment: point;
+  cursor: pointer;
+}
+
+.sri-brief-point:hover {
+  background: var(--sri-hover);
+}
+
+.sri-brief-numbered > .sri-brief-point::before {
+  content: counter(point);
+  flex: none;
+  width: 1.3em;
+  color: var(--sri-muted);
+  font-size: 12px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sri-brief-nested {
+  padding-left: 26px;
+}
+
+.sri-brief-what {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sri-brief-point.sri-open > .sri-brief-what {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.sri-brief-who {
+  flex: none;
+  width: 7.5em;
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sri-brief-when {
+  flex: none;
+  max-width: 14em;
+  color: var(--sri-muted);
+  font-size: 12px;
+  line-height: 20px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sri-brief-when:empty {
+  display: none;
+}
+
+/* The brief the model wrote: its points are short, so none is cut off.
+   A discussion point is what it is about, then what was said. A click on
+   a point shows the point of the notes it was taken from, under it. */
+.sri-brief-terse .sri-brief-point {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+.sri-brief-terse .sri-brief-point > .sri-brief-what {
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
+
+.sri-brief-point:not([data-clamp]) {
+  cursor: default;
+}
+
+.sri-brief-point:not([data-clamp]):hover {
+  background: transparent;
+}
+
+.sri-brief-topic {
+  flex: none;
+  width: 11.5em;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+/* It takes a line of its own under the point: no narrower, or the few
+   words of the point would be squeezed beside it. */
+.sri-brief-full {
+  display: none;
+  flex: none;
+  width: 100%;
+  padding: 4px 0 2px;
+  color: var(--sri-muted);
+  font-size: 13px;
+}
+
+.sri-open > .sri-brief-full {
+  display: block;
+}
+
+/* Every piece of the written brief is typed into where it stands. A point
+   emptied of its words is not shown, unless it is being typed into. */
+.sri-brief-terse [data-field] {
+  border-radius: 3px;
+  outline: 0;
+  cursor: text;
+}
+
+.sri-brief-terse [data-field]:focus-visible {
+  background: var(--sri-bg);
+  box-shadow: 0 0 0 1px var(--sri-line-strong);
+}
+
+.sri-brief-gist:empty::before {
+  content: "What the meeting came to, in a sentence or two.";
+  color: var(--sri-muted);
+}
+
+.sri-brief-terse
+  .sri-brief-point:not(:focus-within, .sri-brief-fresh):has(
+    > .sri-brief-what:empty
+  ) {
+  display: none;
+}
+
+/* When something is due: a place to say it shows while the point is
+   pointed at or typed into. */
+.sri-brief-terse .sri-brief-when:empty {
+  display: block;
+  min-width: 3em;
+}
+
+.sri-brief-terse .sri-brief-when:empty::before {
+  content: "when";
+  opacity: 0;
+}
+
+.sri-brief-terse .sri-brief-when:empty:focus-visible::before {
+  opacity: 0.6;
+}
+
+.sri-brief-terse .sri-brief-point:hover > .sri-brief-when:empty::before {
+  opacity: 0.6;
+}
+
+/* The mark at the end of a point that shows the point of the notes. */
+.sri-brief-more {
+  flex: none;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--sri-muted);
+  line-height: 20px;
+  opacity: 0;
+}
+
+.sri-brief-more:hover {
+  color: var(--sri-text);
+}
+
+.sri-brief-more:focus-visible,
+.sri-open > .sri-brief-more {
+  opacity: 1;
+}
+
+.sri-brief-point:hover > .sri-brief-more {
+  opacity: 1;
+}
+
+.sri-brief-note {
+  margin: 2px 0 8px;
+}
+
+/* One line under the notes that opens into what is censored. */
+.sri-censored {
+  margin-top: 10px;
 }
 
 .sri-censored > summary {
-  color: var(--sri-accent);
+  color: var(--sri-muted);
   font-size: 12px;
   cursor: pointer;
+}
+
+.sri-censored > summary:hover {
+  color: var(--sri-text);
 }
 
 .sri-censored > ul {
@@ -2316,9 +2729,9 @@ body {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-bottom: 8px;
 }
 
 .sri-approve-name {
-  flex: 0 1 240px;
+  flex: none;
+  width: 200px;
 }

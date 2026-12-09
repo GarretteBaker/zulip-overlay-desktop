@@ -12,6 +12,8 @@ import process from "node:process";
 
 import {z} from "zod";
 
+import type {SriBrief} from "../common/sri.ts";
+
 import {
   type Flag,
   MeetingError,
@@ -22,7 +24,13 @@ import {
 } from "./sri-meetings-text.ts";
 
 export type ModelKind =
-  "research" | "flags" | "flags_repair" | "summary" | "notes";
+  | "research"
+  | "flags"
+  | "flags_repair"
+  | "summary"
+  | "notes"
+  | "shorten"
+  | "brief";
 
 // Asks the model for one kind of proposal about a text; gives its answer as
 // it came, to be checked by whoever asked.
@@ -30,6 +38,12 @@ export type Model = (kind: ModelKind, text: string) => Promise<unknown>;
 
 const modelName = "gpt-6-astra";
 const reasoningEffort = "high";
+// Writing notes again in fewer words takes less thought than reading a
+// transcript for what must not be shared.
+const efforts: Partial<Record<ModelKind, string>> = {
+  shorten: "medium",
+  brief: "low",
+};
 const categories = [
   "hiring",
   "financial",
@@ -48,6 +62,41 @@ const summarySchema = {
   additionalProperties: false,
   required: ["summary_markdown"],
   properties: {summary_markdown: {type: "string"}},
+};
+// A list of items, each with exactly these things said about it.
+const itemsOf = (properties: Record<string, unknown>): unknown => ({
+  type: "array",
+  items: {
+    type: "object",
+    additionalProperties: false,
+    required: Object.keys(properties),
+    properties,
+  },
+});
+const words = {type: "string"};
+const point = {type: "integer", minimum: 0};
+const briefSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: [
+    "in_short",
+    "decisions",
+    "action_items",
+    "open_questions",
+    "discussion",
+  ],
+  properties: {
+    in_short: words,
+    decisions: itemsOf({text: words, from: point}),
+    action_items: itemsOf({
+      owner: words,
+      task: words,
+      due: words,
+      from: point,
+    }),
+    open_questions: itemsOf({text: words, from: point}),
+    discussion: itemsOf({topic: words, gist: words, from: point}),
+  },
 };
 const flagsSchema = {
   type: "object",
@@ -75,6 +124,8 @@ const schemas: Record<ModelKind, unknown> = {
   flags_repair: flagsSchema,
   summary: summarySchema,
   notes: summarySchema,
+  shorten: summarySchema,
+  brief: briefSchema,
   research: {
     type: "object",
     additionalProperties: false,
@@ -102,22 +153,54 @@ words restate the sensitive point; the application copies that whole source line
 be empty for remove-turn. Never guess a line number or edit the source text.
 Return flags:[] if there is nothing to flag. Do not invent or paraphrase a quote.
 `;
+// The parts of a meeting's notes, and how long they may be. Notes are read
+// at a glance or not at all: the gist comes first, in a few sentences, and
+// what follows is kept to what someone needs in order to act or remember.
+const shape = `Use these second-level
+headings, in this order: In short, Decisions, Action items, Open questions, Discussion. Under In short
+write two or three sentences, 60 words at most, that say what the meeting was about and what came of
+it. Action items are a table of owner, task and due date, the date only if stated. Decisions and Open
+questions are lists of at most five points, each one plain sentence of at most 20 words. Discussion is
+a list of at most five points: begin each with two to four words in bold that name what it is about,
+then one sentence of at most 25 words. Keep the points that matter most and leave the rest out. Under
+Discussion give only what the parts before it do not already say.
+`;
 const prompts: Record<ModelKind, string> = {
   flags: flagsPrompt,
   flags_repair: `${flagsPrompt}
 Repair the rejected flags using the supplied numbered source lines. Return the same number of flags, correcting their line references, exact quotations, categories or actions. Do not discard a flagged issue to avoid validation.
 `,
-  summary: `${basePrompt}Write a concise Markdown draft from this PROVISIONALLY REDACTED text
-only. Preserve the title, date and participants if supplied. Include Decisions, Action items (owner,
-task, due date only if stated), Open questions, and Discussion. Report only explicit facts, preserve
+  summary: `${basePrompt}Write a short Markdown draft from this PROVISIONALLY REDACTED text
+only. Preserve the title, date and participants if supplied. ${shape}Report only explicit facts, preserve
 uncertain attributions, and never reconstruct removed information. Say none stated when appropriate.
 Do not label anything as reviewed. The application adds an Awaiting review label.
 `,
-  notes: `${basePrompt}Write concise Markdown notes from this transcript, for the private use of the
-person who was in the meeting. Preserve the title, date and participants if supplied. Include
-Decisions, Action items (owner, task, due date only if stated), Open questions, and Discussion.
-Report only explicit facts and preserve uncertain attributions. Say none stated when appropriate.
+  notes: `${basePrompt}Write short Markdown notes from this transcript, for the private use of the
+person who was in the meeting. Preserve the title, date and participants if supplied. ${shape}Report
+only explicit facts and preserve uncertain attributions. Say none stated when appropriate.
 Do not label anything as reviewed.
+`,
+  shorten: `${basePrompt}These are the notes of a meeting. Write them again so that they can be read
+in a minute. Use only what these notes say: add nothing, and write every name, number and date that you
+keep exactly as it is written here. ${shape}Say none stated when appropriate. Do not label anything as
+reviewed.
+`,
+  brief: `${basePrompt}These are the notes of a meeting. Write a brief of them for a reader who has
+ten seconds. Use only what these notes say and add nothing. Write as one writes on a slip of paper: no
+full sentences except in in_short, no filler words, and a person's name only where it says who does
+something. The brief has exactly one item for each point of the notes, in the order of the notes: no
+point is left out, and no point is split into two items. It is short because each point is said in few
+words.
+in_short: at most two sentences and 35 words: what the meeting was about and what came of it.
+decisions: one item for each decision of the notes, in at most 8 words.
+action_items: one item for each action item of the notes: owner as written there, task in at most 8
+words, due as written there or empty.
+open_questions: one item for each open question of the notes, in at most 10 words.
+discussion: one item for each point of the discussion. topic names what the point is about in two to
+four words; gist says the main thing that was said about it in at most 12 words, and is not a sentence.
+For every item, from is the number of the point of the notes it is taken from, counting the points of
+that part of the notes from 1; 0 if it is taken from several or from none. Leave a list empty if the
+notes have nothing for it. Do not label anything as reviewed.
 `,
   research: `${basePrompt}Decide whether this was a research meeting, from this transcript.
 It is a research meeting when its main subject is research itself: results, ideas, methods, experiments,
@@ -258,7 +341,7 @@ export function codexModel(options: {
         "--model",
         modelName,
         "-c",
-        `model_reasoning_effort="${reasoningEffort}"`,
+        `model_reasoning_effort="${efforts[kind] ?? reasoningEffort}"`,
         "--sandbox",
         "read-only",
         "--ephemeral",
@@ -542,6 +625,182 @@ export async function privateNotes(
   model: Model,
 ): Promise<string> {
   return `${await summarized("notes", transcript, model)}\n\nAI-written notes from the whole transcript, for your own use.\n`;
+}
+
+// The parts of notes, without what stands above the first of them and
+// without the line at the end that says who wrote them: all that the model
+// is given when it writes notes again or in brief.
+function partsOf(notes: string): {
+  all: string[];
+  start: number;
+  closing: string;
+  body: string;
+} {
+  const all = lines(notes);
+  const start = all.findIndex((line) => /^## \S/v.test(line));
+  let end = all.length;
+  while (end > 0 && all[end - 1]!.trim() === "") {
+    end -= 1;
+  }
+
+  const closing = all[end - 1]?.startsWith("AI-written") ? all[end - 1]! : "";
+  if (closing !== "") {
+    end -= 1;
+  }
+
+  return {
+    all,
+    start,
+    closing,
+    body: start === -1 ? "" : all.slice(start, end).join("\n").trim(),
+  };
+}
+
+// A few words as the model gave them, on one line and without marks.
+function plain(text: string, most: number): string {
+  return text
+    .replaceAll("**", "")
+    .split(/\s+/v)
+    .filter(Boolean)
+    .join(" ")
+    .slice(0, most);
+}
+
+// Which way of writing briefs this is. A brief written another way is
+// written anew, so that a change to what the model is asked reaches the
+// briefs that are already there.
+export const briefWay = 2;
+
+// A brief as it is kept, whoever wrote it: every piece on one line and
+// without marks, no item that says nothing, and no runaway list.
+export function tidyBrief(given: SriBrief): SriBrief {
+  const most = 40; // More points than notes have
+  const from = (one: {from: number}): number =>
+    Number.isSafeInteger(one.from) && one.from > 0 ? one.from : 0;
+  const short = (one: {text: string; from: number}) => ({
+    text: plain(one.text, 140),
+    from: from(one),
+  });
+  return {
+    inShort: plain(given.inShort, 400),
+    decisions: given.decisions
+      .map((one) => short(one))
+      .filter((one) => one.text !== "")
+      .slice(0, most),
+    actions: given.actions
+      .map((one) => ({
+        owner: plain(one.owner, 60),
+        task: plain(one.task, 140),
+        due: plain(one.due, 60),
+        from: from(one),
+      }))
+      .filter((one) => one.task !== "")
+      .slice(0, most),
+    questions: given.questions
+      .map((one) => short(one))
+      .filter((one) => one.text !== "")
+      .slice(0, most),
+    discussion: given.discussion
+      .map((one) => ({
+        topic: plain(one.topic, 50),
+        gist: plain(one.gist, 140),
+        from: from(one),
+      }))
+      .filter((one) => one.topic !== "")
+      .slice(0, most),
+  };
+}
+
+// Notes in brief (see SriBrief), written by the model from their parts.
+export async function briefOf(notes: string, model: Model): Promise<SriBrief> {
+  const {body} = partsOf(notes);
+  if (body === "") {
+    throw new MeetingError("These notes have no parts to write a brief of.");
+  }
+
+  const item = z.object({text: z.string(), from: z.number().int().catch(0)});
+  const answer = z
+    .object({
+      in_short: z.string(),
+      decisions: z.array(item),
+      action_items: z.array(
+        z.object({
+          owner: z.string(),
+          task: z.string(),
+          due: z.string(),
+          from: z.number().int().catch(0),
+        }),
+      ),
+      open_questions: z.array(item),
+      discussion: z.array(
+        z.object({
+          topic: z.string(),
+          gist: z.string(),
+          from: z.number().int().catch(0),
+        }),
+      ),
+    })
+    .safeParse(await model("brief", body));
+  if (!answer.success) {
+    throw new MeetingError("The model gave no brief of these notes.");
+  }
+
+  const given = answer.data;
+  const brief = tidyBrief({
+    inShort: given.in_short,
+    decisions: given.decisions,
+    actions: given.action_items,
+    questions: given.open_questions,
+    discussion: given.discussion,
+  });
+  const said = JSON.stringify(brief).toLowerCase();
+  if (
+    said.includes("reviewed by") ||
+    (brief.inShort === "" &&
+      brief.decisions.length +
+        brief.actions.length +
+        brief.questions.length +
+        brief.discussion.length ===
+        0)
+  ) {
+    throw new MeetingError("The model gave no brief of these notes.");
+  }
+
+  return brief;
+}
+
+// Notes written again, shorter. Only their parts are given to the model and
+// replaced: what stands above the first part (the title, the date, who was
+// there) and the line at the end that says who wrote them stay as they are.
+export async function shorterNotes(
+  notes: string,
+  model: Model,
+): Promise<string> {
+  const {all, start, closing, body} = partsOf(notes);
+  if (body === "") {
+    throw new MeetingError("These notes have no parts to shorten.");
+  }
+
+  const part = /^## \S/v;
+  const answer = z
+    .object({summary_markdown: z.string()})
+    .safeParse(await model("shorten", body));
+  const written = answer.success ? lines(answer.data.summary_markdown) : [];
+  const from = written.findIndex((line) => part.test(line));
+  const shorter = from === -1 ? "" : written.slice(from).join("\n").trim();
+  if (shorter === "" || shorter.toLowerCase().includes("reviewed by")) {
+    throw new MeetingError(
+      "The model's notes were missing or wrongly claimed human review.",
+    );
+  }
+
+  if (shorter.length >= body.length) {
+    throw new MeetingError(
+      "The model's notes were no shorter, so these were kept.",
+    );
+  }
+
+  return `${[...all.slice(0, start), shorter, ...(closing === "" ? [] : ["", closing])].join("\n").trimEnd()}\n`;
 }
 
 // Whether this looks like a research meeting: only a proposal, which the
