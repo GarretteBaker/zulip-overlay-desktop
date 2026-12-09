@@ -31,7 +31,7 @@ and the user list hidden; the privacy policy is `PRIVACY.md` in this repository.
   > - dividers between messages sent long apart, and tinted AI-written blocks
   >
   > It runs only on alignment-theory.zulipchat.com and does nothing on any other site. It is not
-  > made or endorsed by Zulip. Source: https://github.com/GarretteBaker/zulip-overlay-desktop
+  > made or endorsed by Zulip. Source: https://github.com/iliad-team/zulip-overlay-desktop
 
 - **Screenshots**: at least one, 1280×800 or 640×400. Not made yet; take it in #testing-spam.
 - **Icon**: `extension/icon-128.png` is in the zip.

@@ -81,7 +81,7 @@ reactions are kept until you withdraw them or ask for them to be deleted.
   otherwise.
 - Ask for everything stored under your Zulip user id to be deleted, or for a copy of it, by
   writing to Garrett Baker on the Alignment Theory Zulip organization, or by opening an issue at
-  https://github.com/GarretteBaker/zulip-overlay-desktop/issues.
+  https://github.com/iliad-team/zulip-overlay-desktop/issues.
 
 ## Changes
 

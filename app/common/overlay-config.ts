@@ -22,7 +22,7 @@ export const upstreamVersion = "5.14.2";
 // Where people download this app. The updater's own address is the `publish`
 // setting in package.json.
 export const overlayDownloadUrl =
-  "https://github.com/GarretteBaker/zulip-overlay-desktop/releases";
+  "https://github.com/iliad-team/zulip-overlay-desktop/releases";
 
 // Where the macOS updater looks for mac-update.json and the zip it names:
 // the newest release that is not a pre-release. Must match the `publish`
@@ -30,7 +30,7 @@ export const overlayDownloadUrl =
 // ILIAD_OVERLAY_UPDATE_URL points it elsewhere for the update test.
 export const overlayUpdateUrl =
   process.env.ILIAD_OVERLAY_UPDATE_URL ??
-  "https://github.com/GarretteBaker/zulip-overlay-desktop/releases/latest/download";
+  "https://github.com/iliad-team/zulip-overlay-desktop/releases/latest/download";
 
 export function isOverlayUrl(url: string): boolean {
   return URL.canParse(url) && overlayHosts.includes(new URL(url).host);
