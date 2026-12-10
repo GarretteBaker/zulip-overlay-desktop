@@ -1,6 +1,9 @@
 # Dependency directory
 /node_modules/
 
+# pnpm's package store, when it is kept inside the checkout
+/.pnpm-store/
+
 # Compiled binary build directory
 /dist/
 /out/

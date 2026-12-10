@@ -1,5 +1,7 @@
 import {contextBridge} from "electron/renderer";
 
+import type {SriQuestionDraft} from "../../common/sri.ts";
+
 import electron_bridge, {BridgeEvent, bridgeEvents} from "./electron-bridge.ts";
 import * as NetworkError from "./pages/network.ts";
 import {ipcRenderer} from "./typed-ipc-renderer.ts";
@@ -23,6 +25,9 @@ contextBridge.exposeInMainWorld("zulip_overlay", {
     body: unknown,
     token: string | undefined,
   ) => ipcRenderer.invoke("overlay-request", method, path, body, token, "muse"),
+  // Hands the app a message to make an SRI question of (see app/main/sri.ts).
+  sriQuestion: async (draft: SriQuestionDraft) =>
+    ipcRenderer.invoke("sri-question-from-post", draft),
 });
 
 ipcRenderer.on("logout", () => {

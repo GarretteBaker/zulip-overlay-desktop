@@ -34,6 +34,7 @@ import * as BadgeSettings from "./badge-settings.ts";
 import handleExternalLink from "./handle-external-link.ts";
 import * as AppMenu from "./menu.ts";
 import {_getServerSettings, _isOnline, _saveServerIcon} from "./request.ts";
+import {registerSri} from "./sri.ts";
 import {setAutoLaunch} from "./startup.ts";
 import {
   setTrayEnabled,
@@ -260,6 +261,7 @@ function createMainWindow(): BrowserWindow {
     tabs: [],
   });
   const mainWindow = createMainWindow();
+  registerSri(mainWindow);
 
   // Auto-hide menu bar on Windows + Linux
   if (process.platform !== "darwin") {

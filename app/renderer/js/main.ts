@@ -34,6 +34,7 @@ import ServerTab from "./components/server-tab.ts";
 import WebView from "./components/webview.ts";
 import {AboutView} from "./pages/about.ts";
 import {PreferenceView} from "./pages/preference/preference.ts";
+import {mountSri} from "./pages/sri.ts";
 import {initializeTray} from "./tray.ts";
 import {ipcRenderer} from "./typed-ipc-renderer.ts";
 import * as DomainUtil from "./utils/domain-util.ts";
@@ -694,6 +695,32 @@ export class ServerManagerView {
     }));
   }
 
+  // Shows a Zulip conversation (a link into an organization's page) in the
+  // tab of that organization. False if no tab is open on it.
+  async openThread(url: string): Promise<boolean> {
+    if (!URL.canParse(url)) {
+      return false;
+    }
+
+    const {origin} = new URL(url);
+    for (const [index, tab] of this.tabs.entries()) {
+      if (!(tab instanceof ServerTab)) {
+        continue;
+      }
+
+      // eslint-disable-next-line no-await-in-loop
+      const webview = await tab.webview;
+      if (new URL(webview.properties.url).origin === origin) {
+        // eslint-disable-next-line no-await-in-loop
+        await this.activateTab(index);
+        void webview.getWebContents().loadURL(url);
+        return true;
+      }
+    }
+
+    return false;
+  }
+
   async activateTab(index: number, hideOldTab = true): Promise<void> {
     const tab = this.tabs[index];
     if (!tab) {
@@ -1306,5 +1333,6 @@ window.addEventListener("load", () => {
   `.html;
 
   const serverManagerView = new ServerManagerView();
+  mountSri(async (url) => serverManagerView.openThread(url));
   void serverManagerView.init();
 });

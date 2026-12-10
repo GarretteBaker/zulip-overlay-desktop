@@ -13,7 +13,7 @@
 }
 
 .zo-votes button,
-.zo-bar button,
+.zo-actions button,
 .zo-select-bar button,
 .zo-subtopic-button {
   all: unset;
@@ -24,12 +24,52 @@
   opacity: 0.65;
 }
 
+/* Drawn arrows: the reply arrow and a message's vote brackets. */
+.zo-icon {
+  display: block;
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.zo-reply-icon {
+  width: 19px;
+  height: 19px;
+  stroke-width: 1.7;
+}
+
+.zo-votes-message button {
+  padding: 3px 1px;
+}
+
+.zo-actions > .zo-reply-button {
+  padding: 1px 4px;
+}
+
+/* A message's own vote and Reply are gray until the pointer is on it. */
+.zo-actions > button,
+.zo-actions > .zo-votes button {
+  opacity: 0.4;
+}
+
 .zo-votes button:hover,
-.zo-bar button:hover,
+.zo-actions button:hover,
 .zo-select-bar button:hover,
 .zo-subtopic-button:hover {
   opacity: 1;
   background: color-mix(in srgb, currentcolor 14%, transparent);
+}
+
+.zo-votes button:focus-visible,
+.zo-actions button:focus-visible,
+.zo-select-bar button:focus-visible {
+  opacity: 1;
+  outline: 2px solid currentcolor;
+  outline-offset: 1px;
 }
 
 .zo-votes button.zo-mine {
@@ -134,26 +174,94 @@
   margin-bottom: 3px;
 }
 
-.zo-static-score {
+/* Vote and Reply: always shown, in gray, at the message's top right. They
+   sit in Zulip's own controls column (left of its hover buttons and the
+   time), which the message text never runs under, so they cover nothing and
+   nothing moves when the pointer arrives. */
+.zo-actions {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 4px;
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+/* Zulip has no controls column here (its page changed): a line of its own
+   under the message, at the right. */
+.messagebox-content > .zo-actions {
+  grid-column: message-start / -1;
+  justify-self: end;
+  margin: 2px 0;
+}
+
+/* Zulip gives the controls column no width while a message is edited. */
+.messagebox-content.content_edit_mode .zo-actions {
+  display: none;
+}
+
+.zo-votes-message .zo-score {
+  font-size: 12px;
+  opacity: 0.7;
+}
+
+/* The best-voted message of a topic: its votes are drawn like the topic's
+   own, so the eye finds it. Every other message's stay gray. */
+.zo-votes-message.zo-top {
+  gap: 2px;
+  margin-right: 2px;
+  padding: 0 3px 0 8px;
+  border: 1px solid hsl(217deg 85% 62%);
+  border-radius: 999px;
+  background: color-mix(in srgb, hsl(217deg 85% 62%) 16%, transparent);
+}
+
+.zo-votes-message.zo-top::before {
+  content: "Top";
+  margin-right: 2px;
+  font-size: 10px;
   font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  opacity: 0.85;
+}
+
+.zo-votes-message.zo-top button {
+  opacity: 0.9;
+}
+
+.zo-votes-message.zo-top .zo-score {
+  font-size: 13px;
+  opacity: 1;
+}
+
+.message_row:hover .zo-actions > button,
+.message_row:hover .zo-actions > .zo-votes button {
   opacity: 0.75;
 }
 
-/* Shown only on hover, floating over the message's top edge, so it never
-   covers the message text or pushes anything. */
-.messagebox-content:has(> .zo-bar) {
-  position: relative;
+.message_row:hover .zo-votes-message .zo-score,
+.message_row:hover .zo-actions > button:hover,
+.message_row:hover .zo-actions > .zo-votes button:hover,
+.message_row:hover .zo-actions > .zo-votes button.zo-mine,
+.message_row:hover .zo-actions > .zo-votes-message.zo-top button {
+  opacity: 1;
 }
 
+/* The rest (thread, one-click reactions, Muse edit) is a menu that opens
+   under the gray controls on a click on their ⋯ button. Nothing appears
+   on hover. */
 .zo-bar {
   position: absolute;
-  right: 110px;
-  top: -16px;
+  top: calc(100% + 2px);
+  right: 0;
   z-index: 5;
   display: none;
   align-items: center;
   gap: 4px;
-  padding: 2px 5px;
+  padding: 3px 6px;
   border: 1px solid color-mix(in srgb, currentcolor 20%, transparent);
   border-radius: 6px;
   background: var(--color-background, Canvas);
@@ -163,17 +271,21 @@
   white-space: nowrap;
 }
 
-.message_row:hover .zo-bar,
+.zo-open > .zo-bar,
 .zo-bar:has(.zo-ask) {
   display: flex;
 }
 
-/* A message that shows its sender sits right under a topic header or a date
-   line. There the toolbar goes on the sender's line, left of Zulip's own
-   message buttons, so it never covers the header's vote control. */
-.message_row.messagebox-includes-sender .zo-bar {
-  top: 1px;
-  right: 190px;
+.zo-actions > .zo-more-button {
+  padding: 1px 4px 3px;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.zo-actions.zo-open > .zo-more-button {
+  opacity: 1;
+  background: color-mix(in srgb, currentcolor 14%, transparent);
 }
 
 .zo-bar .zo-emoji.zo-mine {
@@ -185,10 +297,6 @@
 /* While the passage bar is up, it is the only toolbar. */
 body:has(.zo-select-bar) .zo-bar {
   display: none;
-}
-
-.zo-bar .zo-votes-message button {
-  font-size: 10px;
 }
 
 .zo-quick {
@@ -232,8 +340,10 @@ body:has(.zo-select-bar) .zo-bar {
 
 .zo-thread-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 8px;
+  gap: 4px 8px;
+  min-width: 0;
 }
 
 .zo-thread-kicker {
@@ -245,7 +355,9 @@ body:has(.zo-select-bar) .zo-bar {
 }
 
 .zo-thread-name {
+  min-width: 0;
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .zo-thread-open {
@@ -657,7 +769,6 @@ mark.zo-inline {
    Replies, nested topics and one-click reactions need only Zulip. */
 .zo-service-down .zo-votes,
 .zo-service-down .zo-header-slot,
-.zo-service-down .zo-static-score,
 .zo-service-down .zo-sort,
 .zo-service-down .zo-select-bar,
 .zo-service-down .zo-inline-badges {
@@ -791,7 +902,6 @@ mark.zo-inline {
 
 .zo-off-votes .zo-votes,
 .zo-off-votes .zo-header-slot,
-.zo-off-votes .zo-static-score,
 .zo-off-votes .zo-sort,
 .zo-off-replies .zo-reply-button,
 .zo-off-replies .zo-reply-count,
@@ -803,7 +913,11 @@ mark.zo-inline {
 .zo-off-reactions .zo-quick,
 .zo-off-inline .zo-inline-badges,
 .zo-off-gaps .zo-gap::before,
-.zo-off-votes.zo-off-replies.zo-off-threads.zo-off-reactions .zo-bar {
+.zo-off-sri .zo-sri-button,
+.zo-off-threads.zo-off-reactions.zo-off-muse.zo-off-sri .zo-more-button,
+.zo-off-threads.zo-off-reactions.zo-off-sri
+  .message_row:not(.zo-muse-reply)
+  .zo-more-button {
   display: none !important; /* stylelint-disable-line declaration-no-important */
 }
 
@@ -836,4 +950,12 @@ mark.zo-inline {
   border-color: revert-layer;
   background: revert-layer;
   box-shadow: none;
+}
+
+/* ------------------------------------------------------- keyboard focus */
+
+.zo-inline-badge:focus-visible,
+.zo-thread-card:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: 1px;
 }

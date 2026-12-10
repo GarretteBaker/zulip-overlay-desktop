@@ -6,19 +6,22 @@
 //
 // It redraws the page; it never changes Zulip's own code or data model.
 //   F1 votes            arrows + score on each topic header (the main thing),
-//                       and on messages on hover; a sort control on each
-//                       channel's topic list (hot, most or least upvoted).
-//                       Data: our service.
-//   F2 replies          a Reply button that starts an ordinary message with a
-//                       one-line link header, drawn as a reference line
-//                       above the reply. Order stays linear; no indenting.
+//                       and in gray at each message's top right, where the
+//                       best-voted message of a topic is drawn as boldly as
+//                       the header; a sort control on each channel's topic
+//                       list (hot, most or least upvoted). Data: our service.
+//   F2 replies          a gray Reply button at each message's top right that
+//                       starts an ordinary message with a one-line link
+//                       header, drawn as a reference line above the reply.
+//                       Order stays linear; no indenting.
 //                       Data: Zulip (the message text).
 //   F3 threads          a Thread button on a message starts a topic named
 //                       "Parent / Child" that links back to that message;
 //                       the message shows its threads, and the left sidebar
 //                       folds them under "Parent". Data: Zulip (topic name
 //                       and the first message's link).
-//   F4 reactions        a one-click reaction bar on hover. Data: Zulip.
+//   F4 reactions        one-click reactions in each message's ⋯ menu, which
+//                       opens on a click, never on hover. Data: Zulip.
 //   F5 inline reactions select a passage, pick an emoji. Data: our service.
 //   F6 rendering        time-gap dividers, tinted AI spoiler blocks. No data.
 //   F7 Muse             an Ask Muse button above the compose box: a question
@@ -26,11 +29,18 @@
 //                       message in a labelled block; and a button on Muse's
 //                       replies to you that has Muse edit them. Data: Muse's
 //                       compose API. Never sends a message.
+//   F8 SRI question     in the desktop app only: "SRI question" in each
+//                       message's ⋯ menu hands the message to the app's SRI
+//                       side, which shows a question to look over before it
+//                       is added. Where Muse answers, it is asked to phrase
+//                       the message as a question, and its wording follows.
+//                       Data: Zulip (the message), Muse's compose API.
 //
 // Page structure it depends on (zulip web/templates on zulip-cloud-current):
 //   .message_row[data-message-id]            a message; .private-message = DM
 //   .messagebox > .messagebox-content        its box; a click on .messagebox
 //                                            opens Zulip's reply compose box
+//   .messagebox-content > .message_controls  Zulip's hover buttons, top right
 //   .message_content                         the rendered message
 //   .recipient_row                           a run of messages in one topic
 //   .message_header_stream[data-stream-id][data-topic-name]
@@ -114,6 +124,7 @@
     ["gaps", "Time-gap dividers"],
     ["ai", "Tinted AI blocks"],
     ["muse", "Ask Muse while drafting, and edits of Muse's replies"],
+    ["sri", "SRI question from a message"],
   ];
 
   const state = {
@@ -163,6 +174,23 @@
     return $element;
   }
 
+  // A small line drawing; each of `paths` is SVG path data on a 16 by 16
+  // grid. Drawn rather than typed so it is the same on every system.
+  function icon(className, ...paths) {
+    const $svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    $svg.dataset.zo = "";
+    $svg.setAttribute("class", className);
+    $svg.setAttribute("viewBox", "0 0 16 16");
+    $svg.setAttribute("aria-hidden", "true");
+    for (const data of paths) {
+      const $path = document.createElementNS($svg.namespaceURI, "path");
+      $path.setAttribute("d", data);
+      $svg.append($path);
+    }
+
+    return $svg;
+  }
+
   // --------------------------------------------------------------- settings
 
   function settings() {
@@ -181,8 +209,17 @@
     return state.settings;
   }
 
+  // Only the desktop app has an SRI side to hand a message to.
+  function offered(feature) {
+    return feature !== "sri" || bridge.sriQuestion !== undefined;
+  }
+
   function isOn(feature) {
-    return !settings().off.includes(feature) && !state.broken.has(feature);
+    return (
+      offered(feature) &&
+      !settings().off.includes(feature) &&
+      !state.broken.has(feature)
+    );
   }
 
   function quickEmoji() {
@@ -245,6 +282,10 @@
     const $panel = element("div", "zo-settings");
     $panel.append(element("div", "zo-settings-title", "Overlay settings"));
     for (const [feature, label] of features) {
+      if (!offered(feature)) {
+        continue;
+      }
+
       const $label = element("label", "zo-settings-row");
       const $box = element("input");
       $box.type = "checkbox";
@@ -764,7 +805,8 @@
     return `${streamId}\u0000${topic}`;
   }
 
-  // The channel id and topic of the header above a message row.
+  // The channel id and topic of the header above a message row, or above
+  // anything inside one.
   function headerOf($row) {
     const $header = $row
       .closest(".recipient_row")
@@ -821,6 +863,12 @@
     $votes
       .querySelector(".zo-down")
       .classList.toggle("zo-mine", entry.my_vote === -1);
+    $votes
+      .querySelector(".zo-up")
+      .setAttribute("aria-pressed", String(entry.my_vote === 1));
+    $votes
+      .querySelector(".zo-down")
+      .setAttribute("aria-pressed", String(entry.my_vote === -1));
     $votes.classList.toggle(
       "zo-active",
       entry.score !== 0 || entry.my_vote !== 0,
@@ -828,22 +876,45 @@
   }
 
   function renderAllVotes(kind, id) {
-    if (kind === "message") {
-      const score = state.scores.message.get(id)?.score ?? 0;
-      for (const $static of document.querySelectorAll(
-        `.zo-static-score[data-zo-id="${id}"]`,
-      )) {
-        $static.textContent =
-          score === 0
-            ? ""
-            : `${score > 0 ? "\u25B2" : "\u25BC"} ${formatScore(score)}`;
-      }
-    }
-
     for (const $votes of document.querySelectorAll(
       `.zo-votes[data-kind="${kind}"][data-zo-id="${id}"]`,
     )) {
       renderVotes($votes);
+    }
+  }
+
+  // Message votes are gray, except on the best-voted message of each topic
+  // on the page, whose votes are drawn as boldly as the topic's own. The
+  // best is the highest score above zero; the earliest message wins a tie.
+  function markTop() {
+    const $all = document.querySelectorAll(".zo-votes-message");
+    const best = new Map(); // Topic key -> {id, score}
+    const keys = new Map(); // Votes element -> topic key
+    for (const $votes of $all) {
+      const here = headerOf($votes);
+      const id = Number($votes.dataset.zoId);
+      const score = state.scores.message.get(id)?.score ?? 0;
+      if (here === undefined || score < 1) {
+        continue;
+      }
+
+      const key = topicKey(here.streamId, here.topic);
+      keys.set($votes, key);
+      const leader = best.get(key);
+      if (
+        leader === undefined ||
+        score > leader.score ||
+        (score === leader.score && id < leader.id)
+      ) {
+        best.set(key, {id, score});
+      }
+    }
+
+    for (const $votes of $all) {
+      const top =
+        best.get(keys.get($votes))?.id === Number($votes.dataset.zoId);
+      $votes.classList.toggle("zo-top", top);
+      $votes.title = top ? "The best-voted message in this topic" : "";
     }
   }
 
@@ -865,21 +936,34 @@
       renderAllVotes(kind, target.id);
       if (kind === "topic") {
         scheduleNest();
+      } else {
+        markTop();
       }
     }
   }
 
   // `resolve` returns the identifying message (or undefined) when clicked.
+  // A topic's votes are an up and a down arrow around its score. A message's
+  // are drawn as on LessWrong's comments: the score between two angle
+  // brackets, the left one voting down and the right one up.
   function buildVotes(kind, id, resolve) {
     const $votes = element("span", `zo-votes zo-votes-${kind}`);
     $votes.dataset.kind = kind;
     $votes.dataset.zoId = String(id);
+    const sideways = kind === "message";
     const what = kind === "topic" ? "topic" : "message";
-    for (const [className, label, glyph, direction] of [
-      ["zo-up", `Upvote this ${what}`, "▲", 1],
-      ["zo-down", `Downvote this ${what}`, "▼", -1],
+    const $score = element("span", "zo-score");
+    $score.title = "Score (votes are anonymous)";
+    const buttons = {};
+    for (const [className, label, glyph, direction, bracket] of [
+      ["zo-up", `Upvote this ${what}`, "▲", 1, "M6 3 L11 8 L6 13"],
+      ["zo-down", `Downvote this ${what}`, "▼", -1, "M10 3 L5 8 L10 13"],
     ]) {
-      const $button = element("button", className, glyph);
+      const $button = element("button", className, sideways ? "" : glyph);
+      if (sideways) {
+        $button.append(icon("zo-icon", bracket));
+      }
+
       $button.type = "button";
       $button.setAttribute("aria-label", label);
       $button.title = label;
@@ -898,12 +982,14 @@
 
         void castVote(kind, target, direction);
       });
-      $votes.append($button);
+      buttons[direction] = $button;
     }
 
-    const $score = element("span", "zo-score");
-    $score.title = "Score (votes are anonymous)";
-    $votes.querySelector(".zo-up").after($score);
+    $votes.append(
+      ...(sideways
+        ? [buttons[-1], $score, buttons[1]]
+        : [buttons[1], $score, buttons[-1]]),
+    );
     return $votes;
   }
 
@@ -2264,6 +2350,7 @@
       }
     }
 
+    markTop();
     for (const [id, reactions] of Object.entries(inline?.reactions ?? {})) {
       state.inline.set(Number(id), reactions);
       if (reactions.length > 0) {
@@ -2288,6 +2375,16 @@
   }
 
   // ---------------------------------------------------------- message rows
+
+  // Closes every message's ⋯ menu.
+  function closeMenus() {
+    for (const $open of document.querySelectorAll(".zo-actions.zo-open")) {
+      $open.classList.remove("zo-open");
+      $open
+        .querySelector(".zo-more-button")
+        ?.setAttribute("aria-expanded", "false");
+    }
+  }
 
   // What every feature needs: a message row with its box and its text.
   function structureIsKnown($row) {
@@ -2353,19 +2450,28 @@
       checkFeatures($row);
     }
 
-    // Two separate pieces, so nothing moves when the pointer arrives:
-    //   .zo-meta  in the message's own flow, below its text, always shown:
-    //             thread chips, reply count, a non-zero score.
-    //   .zo-bar   a toolbar that floats over the message's top edge on hover:
-    //             vote, reply, thread, one-click reactions.
+    // Three separate pieces, so nothing moves when the pointer arrives:
+    //   .zo-actions  always shown, in gray, at the message's top right, in
+    //                Zulip's own controls column: vote and Reply.
+    //   .zo-bar      a menu that opens under them from the ⋯ button:
+    //                thread, one-click reactions, Muse edit.
+    //   .zo-meta     in the message's own flow, below its text, always
+    //                shown: the threads started here, the reply count.
     const $meta = element("div", "zo-meta");
-    const $static = element("span", "zo-static-score");
-    $static.dataset.zoId = String(id);
-    $static.title = "This message's score";
+    const $actions = element("span", "zo-actions");
     const $bar = element("div", "zo-bar");
-    const $reply = element("button", "zo-reply-button zo-on-hover", "↩ Reply");
+    // An arrow that comes up from the right and turns left.
+    const $reply = element("button", "zo-reply-button");
+    $reply.append(
+      icon(
+        "zo-icon zo-reply-icon",
+        "M13.5 13 C13.5 8.5 10.5 6 4 6",
+        "M7.5 2.5 L3.5 6 L7.5 9.5",
+      ),
+    );
     $reply.type = "button";
     $reply.title = "Reply to this message";
+    $reply.setAttribute("aria-label", "Reply to this message");
     $reply.addEventListener("click", (event) => {
       event.stopPropagation();
       startReply($row, id);
@@ -2403,9 +2509,50 @@
       event.stopPropagation();
       askMuseEdit($museEdit, id);
     });
-    $meta.append($threads, $static, $count);
-    $bar.append($votes, $reply, $thread, $emoji, $museEdit);
-    $box.append($meta, $bar);
+    const $sri = element(
+      "button",
+      "zo-sri-button zo-on-hover",
+      "\u2192 SRI question",
+    );
+    $sri.type = "button";
+    $sri.title =
+      "Make an SRI question from this message. You look it over in SRI before it is added; Muse phrases it if it can.";
+    $sri.addEventListener("click", (event) => {
+      event.stopPropagation();
+      closeMenus();
+      void startSriQuestion(id);
+    });
+    // Nothing appears by itself when the pointer passes: the menu opens on
+    // a click on this button and closes on a press anywhere else.
+    const $more = element("button", "zo-more-button", "⋯");
+    $more.type = "button";
+    $more.title = "Thread, reactions, SRI question";
+    $more.setAttribute("aria-label", "More: thread, reactions, SRI question");
+    $more.setAttribute("aria-expanded", "false");
+    $more.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const open = !$actions.classList.contains("zo-open");
+      closeMenus();
+      $actions.classList.toggle("zo-open", open);
+      $more.setAttribute("aria-expanded", String(open));
+      if (open) {
+        markReacted($row);
+      }
+    });
+    $meta.append($threads, $count);
+    $bar.append($thread, $emoji, $museEdit, $sri);
+    $actions.append($bar, $votes, $more, $reply);
+    // Last in Zulip's controls column, so Reply sits right next to the
+    // time. Without that column the gray controls take a line of their own
+    // under the message (see overlay.css).
+    const $controls = $box.querySelector(":scope > .message_controls");
+    if ($controls === null) {
+      $box.append($actions);
+    } else {
+      $controls.append($actions);
+    }
+
+    $box.append($meta);
     renderAllVotes("message", id);
     renderVotes($votes);
     markReply($row, id);
@@ -2423,7 +2570,6 @@
         state.uncovered.add(id);
         $row.dataset.zoUncovered = "";
         $votes.remove();
-        $static.remove();
       }
 
       queue("message", id);
@@ -2860,6 +3006,95 @@
     $input.focus();
   }
 
+  // ------------------------------------------------------- F8: SRI question
+
+  // What Muse is asked to do with the message. It reads the message and its
+  // topic itself; the answer is taken apart by sriWording.
+  const SRI_QUESTION_ASK =
+    "Turn the selected message into a research question for our list of open questions. Answer with two parts and nothing else. First a single line that starts with 'Question:' and states the question in one self-contained sentence. Then a part that starts with 'Details:' and gives what someone outside this conversation needs: what is known, what was tried, and what would count as an answer. Use only what the message and its topic say. Do not answer the question.";
+
+  // Muse's answer as a title and a statement; undefined if it has neither
+  // part.
+  function sriWording(answer) {
+    const text = /^[\s*#>_-]*Question:\**[ \t]*(.+)$/im.exec(answer)?.[1];
+    const detail = /^[\s*#>_-]*Details:\**\s*([\s\S]+)$/im.exec(answer)?.[1];
+    if (text === undefined || detail === undefined) {
+      return undefined;
+    }
+
+    return {
+      text: text.replaceAll("**", "").trim().slice(0, 500),
+      detail: detail.trim().slice(0, 5000),
+    };
+  }
+
+  // Hands a message to the app's SRI side as a question to look over: at
+  // once in the message's own words, and again in Muse's wording if Muse
+  // can be asked and answers. Nothing is added to SRI by this; the person
+  // does that there.
+  async function startSriQuestion(id) {
+    const message = (
+      await zulipGet(`/messages/${id}`, {apply_markdown: "false"})
+    )?.message;
+    if (message === undefined || message.type !== "stream") {
+      notice("that message could not be read, so no question was made");
+      return;
+    }
+
+    // Without the line our own replies and threads begin with.
+    const source = message.content
+      .replace(/^@_\*\*[^\n]*\]\([^\n)]*\/near\/\d+\)\s*/, "")
+      .trim();
+    const own = {
+      draft: `${id}-${Date.now()}`,
+      text: shorten(plainText(source), 200),
+      detail: source.slice(0, 5000),
+      thread: `${location.origin}/${topicHash(message.stream_id, message.subject)}/near/${id}`,
+      askedBy: String(message.sender_full_name ?? "").slice(0, 120),
+    };
+    const ask =
+      state.muse !== undefined &&
+      isOn("muse") &&
+      SRI_QUESTION_ASK.length <= state.muse.limits.question_chars;
+    try {
+      await bridge.sriQuestion({...own, muse: ask ? "asked" : "none"});
+    } catch {
+      notice("the app did not take the message, so no question was made");
+      return;
+    }
+
+    if (!ask) {
+      return;
+    }
+
+    const accepted = await muse("POST", "/ask", {
+      stream_id: message.stream_id,
+      topic: message.subject,
+      question: SRI_QUESTION_ASK,
+      draft: "",
+      selected_message_ids: [id],
+    });
+    const told =
+      accepted?.status === 202
+        ? await museWait(accepted.body.id, () => undefined)
+        : undefined;
+    const wording =
+      told?.status === "done" ? sriWording(String(told.answer)) : undefined;
+    // The dialog may be gone by now; the app then lets this pass.
+    await bridge
+      .sriQuestion(
+        wording === undefined
+          ? {...own, muse: "failed"}
+          : {
+              ...own,
+              ...wording,
+              askedBy: `${own.askedBy}, phrased by Muse`.slice(0, 120),
+              muse: "done",
+            },
+      )
+      .catch(() => undefined);
+  }
+
   // Offer the feature only where Muse's compose API answers this sign-in.
   async function startMuse() {
     const me = await muse("GET", "/me");
@@ -2969,6 +3204,13 @@
       ) {
         closeSettingsPanel();
       }
+
+      if (
+        !(event.target instanceof Element) ||
+        event.target.closest(".zo-actions.zo-open") === null
+      ) {
+        closeMenus();
+      }
     });
     document.addEventListener(
       "keydown",
@@ -2979,6 +3221,14 @@
         ) {
           event.stopPropagation();
           closeSettingsPanel();
+        }
+
+        if (
+          event.key === "Escape" &&
+          document.querySelector(".zo-actions.zo-open") !== null
+        ) {
+          event.stopPropagation();
+          closeMenus();
         }
       },
       true,
@@ -3019,5 +3269,6 @@
 
   globalThis.__zulipOverlay.renderThreads = renderThreads; // For the test harness.
   globalThis.__zulipOverlay.museBlock = museBlock; // For extension/test-muse.mjs.
+  globalThis.__zulipOverlay.sriWording = sriWording; // For extension/test-sri.mjs.
   void start();
 })();
