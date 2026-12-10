@@ -100,3 +100,4 @@ To generate all three types of files, you will need all three operating
 systems.
 
 The output distributable packages appear in the `dist/` directory.
+This sentence is a harness test of pushing from inside a session.
