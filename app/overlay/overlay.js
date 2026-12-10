@@ -45,7 +45,8 @@
 // turns itself off and says so once, leaving the page stock. Beyond that each
 // feature checks the elements only it needs and turns just itself off.
 // A button in the top bar opens the overlay's settings: per-feature switches,
-// the time-gap threshold and the six one-click emoji (localStorage).
+// the time-gap threshold, the six one-click emoji, and a button that puts
+// all of them back to the defaults (localStorage).
 // Without the overlay service only votes and inline reactions are hidden; the
 // service is retried every ten seconds.
 // Signing in to the service: the script asks it for a one-time code, sends
@@ -215,6 +216,15 @@
     applySettings();
   }
 
+  // Back to what a new user gets. The stored settings are removed, not
+  // overwritten with today's defaults, so a default that changes in a later
+  // version reaches this user too.
+  function resetSettings() {
+    localStorage.removeItem("zo-settings");
+    state.settings = undefined;
+    applySettings();
+  }
+
   // A feature whose page elements are missing turns itself off for this
   // session; the rest of the overlay keeps working.
   function breakFeature(feature, why) {
@@ -344,6 +354,17 @@
         "Stored on this computer. Votes are anonymous in the app; the overlay service records who voted so nobody votes twice.",
       ),
     );
+    const $reset = element("button", "zo-settings-reset", "Reset to defaults");
+    $reset.type = "button";
+    $reset.title = `Every feature on, a divider after ${GAP_MINUTES} minutes, and the first six reactions`;
+    $reset.addEventListener("click", () => {
+      resetSettings();
+      // Draw the panel again from the defaults.
+      closeSettingsPanel();
+      openSettingsPanel($anchor);
+      document.querySelector(".zo-settings-reset")?.focus();
+    });
+    $panel.append($reset);
 
     for (const type of ["click", "mousedown", "keydown", "keyup", "keypress"]) {
       $panel.addEventListener(type, (event) => {

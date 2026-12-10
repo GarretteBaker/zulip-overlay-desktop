@@ -785,6 +785,23 @@ mark.zo-inline {
   opacity: 0.65;
 }
 
+.zo-settings-reset {
+  align-self: flex-start;
+  margin-top: 4px;
+  padding: 2px 8px;
+  border: 1px solid color-mix(in srgb, currentcolor 35%, transparent);
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.zo-settings-reset:hover {
+  background: color-mix(in srgb, currentcolor 14%, transparent);
+}
+
 /* --------------------------------------------- features switched off
    Each feature is switched off by hiding what it draws and showing what it
    hid, so the page under it is stock Zulip again. */
