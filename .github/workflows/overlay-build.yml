@@ -149,3 +149,20 @@ jobs:
           Votes and inline reactions work only for people on the service's list of users; everything else works for anyone in the organization.
           NOTES
           gh release create "$REF_NAME" --latest --title "Iliad Overlay ${REF_NAME#overlay-v} (alpha)" --notes-file notes.md installers/*
+      # The same extension, to the Chrome Web Store: upload the new version and submit it for
+      # review; the store publishes it when the review passes. The key is a Google service
+      # account's (tools/overlay-cws-publish.mjs says which). Without it this step does nothing.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: tools
+          path: source
+      - name: Publish the extension in the Chrome Web Store
+        env:
+          CWS_SERVICE_ACCOUNT: ${{ secrets.CWS_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$CWS_SERVICE_ACCOUNT" ]; then
+            echo "No Chrome Web Store key; the extension is not uploaded there."
+            exit 0
+          fi
+          node source/tools/overlay-cws-publish.mjs installers/Iliad-Overlay-extension-chromium-*.zip
